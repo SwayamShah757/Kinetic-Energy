@@ -1,0 +1,12 @@
+FencingAI starter folder
+
+1. Keep this folder somewhere easy to find.
+2. Open your AI agent (Claude Code, Codex, Cursor or another) in this folder.
+3. Paste this to your agent:
+
+Read the sports motion skill in this folder (.claude/skills/fencingai-pose3d/SKILL.md), check that my key works, then tell me what you can do with it.
+
+Your agent will ask which model you want for each video: the fast one on your own computer, or the
+FencingAI model online.
+
+Your API key is already inside. Don't share this folder.

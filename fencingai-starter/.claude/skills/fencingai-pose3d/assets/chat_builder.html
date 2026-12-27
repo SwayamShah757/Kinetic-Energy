@@ -1,0 +1,81 @@
+<h2 class="sr-only" style="position:absolute;left:-9999px">Build a pose job: drag the part of the video, click the athlete, set every option and see the token price.</h2>
+<style>
+.jb{font-family:var(--font-sans,system-ui,sans-serif);color:var(--text-primary,#191919);padding:2.75rem 0 .5rem;font-size:14px}
+.jb .stage{position:relative;background:#111;border-radius:var(--radius,8px);overflow:hidden;line-height:0}
+.jb .stage img,.jb .stage video{width:100%;display:block;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-drag:none}
+.jb .ov{position:absolute;inset:0;pointer-events:none}.jb .ov div{position:absolute;box-sizing:border-box;border-radius:3px}
+.jb .ov .found{border:1.5px dashed #fff}.jb .ov .pick{border:2px solid #E24B4A;background:rgba(226,75,74,.18)}.jb .ov .rub{border:1.5px solid #fff;background:rgba(255,255,255,.15)}
+.jb .ov b{position:absolute;left:-2px;top:-20px;font:500 12px/18px var(--font-sans,sans-serif);background:#E24B4A;color:#fff;padding:0 6px;border-radius:3px}.jb .none{padding:28px 16px;color:#ddd;text-align:center;line-height:1.5}
+.jb .cap{position:absolute;left:8px;bottom:8px;font:12px var(--font-mono,monospace);background:rgba(0,0,0,.6);color:#fff;padding:2px 6px;border-radius:4px;line-height:1.4}
+.jb .track{position:relative;height:52px;margin:24px 36px 2px;touch-action:none;user-select:none}
+.jb .rail,.jb .fill{position:absolute;top:24px;height:6px;border-radius:3px}.jb .rail{left:0;right:0;background:var(--border-strong,#d3d1c7)}.jb .fill{background:var(--text-primary,#191919)}
+.jb .handle{position:absolute;top:13px;width:22px;height:28px;margin-left:-11px;border-radius:6px;background:var(--surface-2,#fff);border:1px solid var(--text-primary,#191919);cursor:ew-resize}
+.jb .handle b{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font:400 12px var(--font-mono,monospace);white-space:nowrap}
+.jb .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 22px;margin-top:10px}
+.jb .lab{display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary,#5f5e5a);margin-bottom:6px}
+.jb .seg{display:flex;flex-wrap:wrap;gap:6px}.jb .seg button{padding:4px 10px;font-size:13px}
+.jb .seg button[aria-pressed="true"]{background:var(--text-primary,#191919);color:var(--surface-2,#fff)}
+.jb .bill{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:16px;padding-top:14px;border-top:.5px solid var(--border,#d3d1c7)}
+.jb .tok{font-size:24px;font-weight:500}.jb .err{font-size:13px;color:var(--text-danger,#A32D2D);min-height:18px;margin-top:6px}
+</style>
+<div class="jb">
+<div class="stage" id="jb-stage"><img id="jb-img" alt="Frame of the video" hidden><video id="jb-vid" muted playsinline preload="auto" hidden></video><div class="none" id="jb-none">No video yet. Drop a video in the chat and ask for this again.</div><div class="ov" id="jb-ov"></div><div class="cap" id="jb-cap" hidden></div></div>
+<div class="track" id="jb-track"><div class="rail"></div><div class="fill" id="jb-fill"></div>
+<div class="handle" id="jb-h0" tabindex="0" role="slider" aria-label="Start"><b id="jb-l0"></b></div><div class="handle" id="jb-h1" tabindex="0" role="slider" aria-label="End"><b id="jb-l1"></b></div></div>
+<div style="display:flex;gap:10px;align-items:center;font-size:13px;color:var(--text-secondary,#5f5e5a)"><span id="jb-who" style="flex:1"></span><button id="jb-clear" type="button" style="padding:2px 10px;font-size:12px" hidden>Clear marks</button></div>
+<div class="grid">
+<div><div class="lab"><span>Frames per second</span><span id="jb-cf"></span></div><input id="jb-fps" type="range" min="1" max="30" step="1" style="width:100%" aria-label="Frames per second"></div>
+<div><div class="lab"><span>People (up to 8)</span><span id="jb-cp"></span></div><div class="seg" id="jb-people"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button><button data-v="7">7</button><button data-v="8">8</button><button data-v="all">All</button></div></div>
+<div><div class="lab"><span>Sword (fencing only)</span><span id="jb-cs"></span></div><div class="seg" id="jb-sword"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
+<div><div class="lab"><span>Camera</span><span></span></div><div class="seg" id="jb-cam"><button data-v="moving">Moving</button><button data-v="static">Tripod</button></div></div>
+<div><div class="lab"><span>Joints</span><span></span></div><div class="seg" id="jb-joints"><button data-v="all">All</button><button data-v="upper">Upper</button><button data-v="lower">Lower</button><button data-v="arms">Arms</button><button data-v="legs">Legs</button></div></div>
+<div><div class="lab"><span>Floor</span><span></span></div><div class="seg" id="jb-floor"><button data-v="level">Feet on floor</button><button data-v="raw">As measured</button></div></div>
+</div>
+<div class="bill"><span><span class="tok" id="jb-tok">0</span> tokens</span><span style="font-size:13px;color:var(--text-secondary,#5f5e5a)" id="jb-parts"></span><span style="flex:1"></span><button id="jb-use" type="button">Run this ↗</button></div>
+<div class="err" id="jb-err"></div></div>
+<script>
+(function(){const C=__CONFIG__,P=C.prices,F=C.frames||[],G=C.people||[],$=i=>document.getElementById('jb-'+i),V=C.video?$('vid'):null,M=V||$('img');
+const S={d:C.duration||0,a:0,b:0,k:0,now:0,m:[],fps:Math.round(Math.min(C.fps||30,30)),people:'1',sword:'off',cam:'moving',joints:'all',floor:'level'};S.b=Math.min(S.d,P.max_clip_seconds);
+const f=t=>t.toFixed(1)+' s',p=t=>S.d?(100*t/S.d)+'%':'0%',pc=x=>Math.round(100*x)+'%',tk=k=>F.length>1?k*S.d/(F.length-1):0,r3=x=>+x.toFixed(3);
+function count(){return S.m.length||(S.people==='all'?P.max_people:+S.people);}
+function box(c,x0,y0,x1,y1,n){const d=document.createElement('div');d.className=c;d.style.cssText='left:'+100*x0+'%;top:'+100*y0+'%;width:'+100*(x1-x0)+'%;height:'+100*(y1-y0)+'%';if(n){const b=document.createElement('b');b.textContent=n;d.appendChild(b);}$('ov').appendChild(d);}
+const near=t=>V?Math.abs(t-S.now)<0.25:Math.abs(t-S.now)<0.01;
+function overlay(rub){$('ov').textContent='';if(near(0))G.forEach(g=>box('found',g[0],g[1],g[2],g[3]));
+S.m.forEach((m,i)=>{if(near(m.t))box('pick',m.x-m.w/2,m.y-m.h/2,m.x+m.w/2,m.y+m.h/2,i+1);});if(rub)box('rub',rub[0],rub[1],rub[2],rub[3]);}
+function frame(t){if(V){S.now=t;if(Math.abs(V.currentTime-t)>0.01)V.currentTime=t;$('cap').hidden=false;$('cap').textContent=f(t);return overlay();}
+if(!F.length)return;S.k=Math.min(F.length-1,Math.max(0,Math.round(t/S.d*(F.length-1))));S.now=tk(S.k);$('img').src=F[S.k];$('img').hidden=false;$('none').hidden=true;$('cap').hidden=false;$('cap').textContent=f(S.now)+', still '+(S.k+1)+' of '+F.length;overlay();}
+function cost(){const sec=Math.max(S.b-S.a,0),fr=P.fps_cost_floor+(1-P.fps_cost_floor)*S.fps/30,cr=1+P.extra_person_cost*(count()-1),bl=S.sword==='on'?1+P.sword_cost:1;
+return{sec,fr,cr,bl,tot:Math.ceil(+(sec*P.tokens_per_second*fr*cr*bl).toFixed(6))};}
+function flags(){const o=['--start '+(+S.a.toFixed(2)),'--end '+(+S.b.toFixed(2))];S.m.forEach(m=>o.push('--target '+[r3(m.x),r3(m.y),+Math.min(Math.max(m.t,S.a),S.b).toFixed(2),r3(m.w),r3(m.h)].join(',')));
+if(!S.m.length&&S.people!=='1')o.push('--people '+S.people);if(S.fps!==30)o.push('--fps '+S.fps);
+if(S.sword==='on')o.push('--sword');if(S.cam==='static')o.push('--static-cam');if(S.joints!=='all')o.push('--joints '+S.joints);if(S.floor==='raw')o.push('--no-level-floor');return o.join(' ');}
+function draw(){$('h0').style.left=p(S.a);$('h1').style.left=p(S.b);$('fill').style.left=p(S.a);$('fill').style.width=S.d?(100*(S.b-S.a)/S.d)+'%':'0';$('l0').textContent=f(S.a);$('l1').textContent=f(S.b);
+['people','sword','cam','joints','floor'].forEach(g=>document.querySelectorAll('#jb-'+g+' button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===S[g]))));
+const c=cost(),n=S.people==='all'?0:+S.people;$('fps').max=Math.floor(Math.min(C.fps||30,30));$('fps').value=S.fps;$('cf').textContent=S.fps+' fps, '+pc(c.fr);$('cp').textContent=c.cr>1?'+'+pc(c.cr-1):'';$('cs').textContent=S.sword==='on'?'+'+pc(P.sword_cost):'';
+$('clear').hidden=!S.m.length;$('who').textContent=!F.length&&!V?'':S.people==='all'?'Everybody in view will be analyzed.':S.m.length?S.m.length+' of '+n+' marked. Only marked people are analyzed.':'Click '+(n>1?'the '+n+' people':'the person')+' to analyze, or drag a box round one. Unmarked: the largest '+(n>1?n+' are':'is')+' used.';
+$('tok').textContent=c.tot;$('parts').textContent=f(c.sec)+' x '+P.tokens_per_second+(C.remaining!=null?', '+C.remaining+' left':'');
+const over=c.sec>P.max_clip_seconds+0.05,out=S.m.some(m=>m.t<S.a-0.01||m.t>S.b+0.01);$('err').textContent=!S.d?'Drop a video in the chat first.':over?'One job analyzes up to '+P.max_clip_seconds+' s. Shorten this part.':out?'A mark is outside the part you chose. Clear it or widen the part.':'';$('use').disabled=!S.d||over||out||c.sec<0.2;}
+function set(i,t){t=Math.max(0,Math.min(S.d,t));if(i===0)S.a=Math.min(t,S.b-0.2);else S.b=Math.max(t,S.a+0.2);frame(i===0?S.a:S.b);draw();}
+[0,1].forEach(i=>{const h=$('h'+i);let on=false;h.addEventListener('pointerdown',e=>{on=true;h.setPointerCapture(e.pointerId);});
+h.addEventListener('pointermove',e=>{if(!on||!S.d)return;const r=$('track').getBoundingClientRect();set(i,S.d*(e.clientX-r.left)/r.width);});
+['pointerup','pointercancel'].forEach(n=>h.addEventListener(n,()=>{on=false;}));
+h.addEventListener('keydown',e=>{const s=e.shiftKey?1:0.1;if(e.key==='ArrowLeft')set(i,(i?S.b:S.a)-s);if(e.key==='ArrowRight')set(i,(i?S.b:S.a)+s);});});
+function add(m){if(S.people==='all')S.people='1';const n=+S.people;if(S.m.length>=n)S.m=S.m.slice(0,n-1);S.m.push({...m,t:S.now});overlay();draw();}
+let from=null;const at=e=>{const r=M.getBoundingClientRect();return[Math.min(Math.max((e.clientX-r.left)/r.width,0),1),Math.min(Math.max((e.clientY-r.top)/r.height,0),1)];};
+M.addEventListener('pointerdown',e=>{e.preventDefault();from=at(e);try{M.setPointerCapture(e.pointerId);}catch(_){}});
+M.addEventListener('pointermove',e=>{if(!from)return;const q=at(e);overlay([Math.min(from[0],q[0]),Math.min(from[1],q[1]),Math.max(from[0],q[0]),Math.max(from[1],q[1])]);});
+M.addEventListener('pointerup',e=>{if(!from)return;const q=at(e),w=Math.abs(q[0]-from[0]),h=Math.abs(q[1]-from[1]),s=from;from=null;
+if(w>0.03&&h>0.03)return add({x:(s[0]+q[0])/2,y:(s[1]+q[1])/2,w,h});
+const g=near(0)&&G.find(g=>q[0]>=g[0]&&q[0]<=g[2]&&q[1]>=g[1]&&q[1]<=g[3]);
+add(g?{x:(g[0]+g[2])/2,y:(g[1]+g[3])/2,w:g[2]-g[0],h:g[3]-g[1]}:{x:q[0],y:q[1],w:0.06,h:0.2});});
+M.addEventListener('pointercancel',()=>{from=null;overlay();});
+$('clear').onclick=()=>{S.m=[];overlay();draw();};
+$('fps').oninput=e=>{S.fps=+e.target.value;draw();};
+['people','sword','cam','joints','floor'].forEach(g=>$(g).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S[g]=b.dataset.v;if(g==='people'){S.m=S.people==='all'?[]:S.m.slice(0,+S.people);overlay();}draw();}));
+$('use').onclick=()=>{const text='Run the pose job on '+C.name+' ('+f(S.b-S.a)+', '+count()+(S.people==='all'&&!S.m.length?' people at most':count()>1?' people':' person')+', '+$('tok').textContent+' tokens). Flags: '+flags();if(C.post){fetch(C.post,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({flags:flags()})}).then(r=>{if(!r.ok)throw 0;$('use').textContent='Sent to your agent';$('use').disabled=true;}).catch(()=>{$('err').textContent='Could not reach the script. Tell your agent: '+text;});return;}
+if(typeof sendPrompt==='function')sendPrompt(text);else $('err').textContent='Copy this to your agent: '+text;};
+if(C.post)$('use').textContent='Use these settings';
+if(V){V.src=C.video;V.hidden=false;$('none').hidden=true;V.addEventListener('loadedmetadata',()=>{if(!C.duration&&isFinite(V.duration)){S.d=V.duration;S.b=Math.min(S.d,P.max_clip_seconds);}frame(S.a);draw();});
+V.addEventListener('error',()=>{$('err').textContent='This video cannot play here. Type nothing: tell your agent the start and end in seconds.';});}
+frame(0);draw();})();
+</script>

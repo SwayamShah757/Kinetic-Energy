@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kinetic — your movement coach</title>
+  <link rel="icon" type="image/png" href="assets/kinetic-favicon.png" />
+  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="theme.css?v=2" />
+  <link rel="stylesheet" href="tutorial.css?v=2" />
+  <link rel="stylesheet" href="kinetic.css?v=2" />
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
+  <script src="tutorial.js?v=2"></script>
+  <link rel="stylesheet" href="record.css?v=2" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="30" height="30"><circle cx="16" cy="6" r="3.2" fill="currentColor"/><path d="M16 10v9m0-6l-6 4m6-4l6 4m-6 2l-5 8m5-8l5 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+      </div>
+      <div>
+        <h1>Kinetic</h1>
+        <p class="tagline">Drop in a video. Get a movement report and a coach to talk to.</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="clipStatus" class="clip-status">No clip loaded</span>
+      <label id="personWrap" class="person-wrap" hidden>Person
+        <select id="personSel" class="select" aria-label="Person"></select>
+      </label>
+      <button id="newClipBtn" class="btn" type="button" hidden>New video</button>
+    </div>
+  </header>
+
+  <div id="offlineBanner" class="offline-banner" role="status" hidden>
+    Double-click <strong>start.command</strong> to run Kinetic.
+    <button class="link-btn" type="button" data-example>Try with example data</button>
+  </div>
+  <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+
+  <!-- 1. Landing -->
+  <main id="landing" class="landing">
+    <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Choose a video">
+      <div class="drop-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="56" height="56"><rect x="6" y="12" width="26" height="24" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M32 21l10-6v18l-10-6z" fill="currentColor"/></svg>
+      </div>
+      <h2>Drop your .mp4 or .mov</h2>
+      <p>or click to choose a video</p>
+      <span class="btn btn-primary">Choose video</span>
+      <input id="fileInput" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" hidden />
+    </div>
+
+    <div id="setup" class="card setup" hidden>
+      <div class="preview-wrap">
+        <video id="preview" controls playsinline muted></video>
+      </div>
+      <div class="setup-side">
+        <h2 id="fileName">Your video</h2>
+        <p id="fileInfo" class="hint"></p>
+        <div class="field-row">
+          <label class="field">Start (s)
+            <input id="trimStart" type="number" min="0" step="0.1" placeholder="0" />
+          </label>
+          <label class="field">End (s)
+            <input id="trimEnd" type="number" min="0" step="0.1" placeholder="end" />
+          </label>
+        </div>
+        <p class="hint">Optional: trim to just the part you want analyzed.</p>
+        <div class="field-row">
+          <label class="field">Frame rate
+            <select id="fpsSel" class="select">
+              <option value="30" selected>30 fps (fast actions)</option>
+              <option value="15">15 fps (slower movement)</option>
+              <option value="10">10 fps (posture)</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="staticCam" type="checkbox" /> Camera was on a tripod (doesn't move)</label>
+        <p id="trimNotice" class="notice" hidden></p>
+        <p id="costHint" class="hint"></p>
+        <div class="setup-actions">
+          <button id="analyzeBtn" class="btn btn-primary btn-lg" type="button">Analyze</button>
+          <button id="changeBtn" class="btn" type="button">Choose another</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="tips">Filming tip: keep your whole body in frame, and film side-on for sprints and jumps. Up to 60 seconds per clip.</p>
+    <button class="link-btn example-link" type="button" data-example>Try with example data</button>
+  </main>
+
+  <!-- 2. Progress -->
+  <section id="progressView" class="progress-view" hidden>
+    <div class="card progress-card">
+      <div class="spinner" id="spinner" aria-hidden="true"></div>
+      <h2 id="progressTitle">Analyzing your video</h2>
+      <p id="progressText">Uploading…</p>
+      <div class="bar"><div id="progressBar" class="bar-fill"></div></div>
+      <p id="progressNotice" class="notice" hidden></p>
+      <p id="progressMeta" class="hint"></p>
+      <details class="log-details"><summary>Details</summary><pre id="progressLog"></pre></details>
+      <button id="retryBtn" class="btn btn-primary" type="button" hidden>Back to my video</button>
+    </div>
+  </section>
+
+  <!-- 3. Results -->
+  <main class="layout" id="results" hidden>
+    <section class="panel left">
+      <div class="card viewer-card">
+        <div class="card-head">
+          <h2>Replay</h2>
+          <span class="hint">Drag the 3D skeleton to rotate</span>
+        </div>
+        <div class="replay-grid" id="replayGrid">
+          <div class="video-wrap" id="videoWrap">
+            <video id="video" playsinline muted preload="auto"></video>
+            <canvas id="overlay"></canvas>
+            <span id="videoLabel" class="video-label">Your video</span>
+            <label class="overlay-toggle"><input id="overlayToggle" type="checkbox" checked /> Skeleton</label>
+          </div>
+          <div class="viewer-wrap">
+            <canvas id="viewer" width="640" height="420"></canvas>
+          </div>
+        </div>
+        <div class="controls">
+          <button id="playBtn" class="btn btn-icon" type="button" disabled aria-label="Play">▶</button>
+          <input id="scrub" type="range" min="0" max="0" value="0" step="1" disabled aria-label="Timeline" />
+          <span id="timeReadout" class="time-readout">0.00s</span>
+          <select id="speedSel" class="select" aria-label="Playback speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="metricsGrid" class="metrics-grid"></div>
+
+      <article class="card report-card" id="report">
+        <div class="card-head">
+          <h2 id="reportTitle">Report</h2>
+          <button id="printBtn" class="btn" type="button">Download report</button>
+        </div>
+        <p id="reportMeta" class="hint"></p>
+        <p id="reportSummary" class="report-summary"></p>
+        <div id="reportFindings" class="findings"></div>
+        <h3>Drills to try</h3>
+        <ul id="reportDrills" class="drills"></ul>
+        <div id="reportCoach" class="report-coach" hidden></div>
+      </article>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2>Over time</h2>
+          <select id="chartSel" class="select" aria-label="Chart metric">
+            <option value="pelvisHeight">Pelvis height (cm)</option>
+            <option value="alongSpeed">Speed along line of travel (m/s)</option>
+            <option value="knee">Knee angle (°)</option>
+            <option value="valgus">Knee cave-in (cm)</option>
+            <option value="handSpeed">Hand speed (m/s)</option>
+            <option value="footClearance">Foot clearance (cm)</option>
+          </select>
+        </div>
+        <canvas id="chart" width="640" height="200"></canvas>
+      </div>
+    </section>
+
+    <section class="panel right card chat-card">
+      <div class="card-head">
+        <h2>Coach chat</h2>
+        <span id="engineBadge" class="badge">Coach</span>
+      </div>
+      <div id="chatLog" class="chat-log" aria-live="polite"></div>
+      <div id="chips" class="chips"></div>
+      <form id="chatForm" class="chat-form" autocomplete="off">
+        <input id="chatInput" type="text" placeholder="e.g. I want a faster 100m time" disabled />
+        <button id="sendBtn" class="btn btn-primary" type="submit" disabled>Send</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>Drop your video to analyze it</div>
+
+  <script src="config.js?v=2"></script>
+  <script src="sample/example_result.pose.js?v=2"></script>
+  <script src="pose.js?v=2"></script>
+  <script src="metrics.js?v=2"></script>
+  <script src="report.js?v=2"></script>
+  <script src="chat.js?v=2"></script>
+  <script src="app.js?v=2"></script>
+  <script src="record.js?v=2"></script>
+  <script src="streak.js?v=2"></script>
+  <script type="module" src="kinetic.js?v=2"></script>
+  <script>
+    // If the 3D features can't load, say so instead of silently hiding the avatar.
+    window.addEventListener('load', function () {
+      setTimeout(function () {
+        if (window.Kinetic) return;
+        var b = document.getElementById('errorBanner');
+        if (b && b.hidden) { b.textContent = "The 3D avatar couldn't load. Check your internet connection and reload the page."; b.hidden = false; }
+      }, 1500);
+    });
+  </script>
+</body>
+</html>

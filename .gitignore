@@ -1,0 +1,21 @@
+# Secrets
+.env
+**/.env
+!**/.env.example
+
+# Local data
+uploads/
+backend/data/
+backend/.venv/
+.venv/
+
+# Backups and clutter
+*.bak*
+*.tgz
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local pose model (large, installed per computer)
+fencingai-starter/.claude/skills/fencingai-pose3d/.local-model/

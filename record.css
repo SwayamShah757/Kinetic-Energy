@@ -1,0 +1,23 @@
+/* record.css — camera recording on the main screen */
+.record-open { display: inline-flex; align-items: center; gap: 8px; margin: 16px auto 0; }
+.record-open svg { color: #ff4d4f; }
+#landing { display: flex; flex-direction: column; align-items: center; }
+body.rec-lock { overflow: hidden; }
+.rec-modal { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.65); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.rec-card { width: min(640px, 100%); max-height: 92vh; overflow: auto; background: var(--surface, #111823); color: var(--text, #eef3fa); border: 1px solid var(--border, #2a3a52); border-radius: 18px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+.rec-card h2 { margin: 0 0 12px; }
+.rec-list { margin: 0 0 14px; padding-left: 20px; line-height: 1.5; }
+.rec-list li { margin-bottom: 6px; }
+.rec-check { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.rec-stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 10; }
+.rec-stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.rec-count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 6rem; font-weight: 800; color: #fff; text-shadow: 0 2px 12px #000; background: rgba(0,0,0,.25); }
+.rec-count[hidden] { display: none; }
+.rec-timer { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.6); color: #fff; padding: 4px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; }
+.rec-timer[hidden] { display: none; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4f; animation: recBlink 1s infinite; }
+@keyframes recBlink { 50% { opacity: .2; } }
+.rec-tip { margin: 10px 0 0; }
+.rec-msg { line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }

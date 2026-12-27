@@ -1,0 +1,10 @@
+anthropic==2.25.0
+fastapi==0.169.0
+httpx==0.29.0
+httpx2==2.18.2
+numpy==2.5.5
+prometheus-client==0.27.0
+pytest==9.2.0
+python-dotenv==1.2.5
+python-multipart==0.0.37
+uvicorn[standard]==0.58.0
