@@ -334,7 +334,7 @@ def uploaded_video(request: Request, name: str):
 
 
 # ------------------------------------------------------------------ the MoveChat page
-SAMPLE_TYPES = {".js": "text/javascript; charset=utf-8", ".json": "application/json"}
+SAMPLE_TYPES = {".js": "text/javascript; charset=utf-8", ".json": "application/json", ".mp4": "video/mp4"}
 
 
 def _page_file(request: Request, path: Path, media_type: str):
@@ -365,7 +365,7 @@ for _name in sorted(legacy.STATIC_FILES):
         router.add_api_route("/", _handler, methods=["GET", "HEAD"], include_in_schema=False)
 
 
-@router.get("/assets/{name}", include_in_schema=False)
+@router.api_route("/assets/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 def asset_file(request: Request, name: str):
     refused = _not_local(request)
     if refused:
@@ -386,7 +386,7 @@ def model_file(request: Request, name: str):
     return _page_file(request, PROJECT / "assets" / "models" / name, "model/gltf-binary")
 
 
-@router.get("/sample/{name}", include_in_schema=False)
+@router.api_route("/sample/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 def sample_file(request: Request, name: str):
     refused = _not_local(request)
     if refused:

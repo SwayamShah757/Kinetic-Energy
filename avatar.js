@@ -29,35 +29,60 @@ export const DEFAULT_AVATAR = {
   headband: false, headbandColor: '#f0a45a', glasses: false, mask: false,
 };
 
+// Keep only values this version knows, so an old or damaged save can't break loading.
+export function cleanAvatar(a) {
+  const out = { ...DEFAULT_AVATAR };
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return out;
+  for (const k of Object.keys(DEFAULT_AVATAR)) {
+    const v = a[k], d = DEFAULT_AVATAR[k];
+    if (v == null || typeof v !== typeof d) continue;
+    if (OPTIONS[k] && Array.isArray(OPTIONS[k][0]) && !OPTIONS[k].some(o => o[0] === v)) continue;
+    if (typeof d === 'string' && d[0] === '#' && !/^#[0-9a-f]{6}$/i.test(v)) continue;
+    out[k] = v;
+  }
+  out.v = DEFAULT_AVATAR.v;
+  out.height = Number.isFinite(out.height) ? Math.min(2.05, Math.max(1.4, out.height)) : DEFAULT_AVATAR.height;
+  return out;
+}
 export function loadAvatar() {
-  try {
-    const a = JSON.parse(localStorage.getItem(AVATAR_KEY) || 'null');
-    if (!a || typeof a !== 'object') return { ...DEFAULT_AVATAR };
-    // Ignore any saved value this version doesn't know, so an old save can't break loading.
-    const out = { ...DEFAULT_AVATAR };
-    for (const k of Object.keys(DEFAULT_AVATAR)) {
-      const v = a[k], d = DEFAULT_AVATAR[k];
-      if (v == null || typeof v !== typeof d) continue;
-      if (OPTIONS[k] && Array.isArray(OPTIONS[k][0]) && !OPTIONS[k].some(o => o[0] === v)) continue;
-      if (typeof d === 'string' && d[0] === '#' && !/^#[0-9a-f]{6}$/i.test(v)) continue;
-      out[k] = v;
-    }
-    out.height = Math.min(2.05, Math.max(1.4, out.height || 1.75));
-    return out;
-  } catch (e) { return { ...DEFAULT_AVATAR }; }
+  let raw = null;
+  try { raw = localStorage.getItem(AVATAR_KEY); } catch (e) { return { ...DEFAULT_AVATAR }; }
+  if (!raw) return { ...DEFAULT_AVATAR };
+  let a = null;
+  try { a = JSON.parse(raw); } catch (e) {}
+  const out = cleanAvatar(a);
+  // Repair a damaged save in place.
+  const fixed = JSON.stringify(out);
+  if (fixed !== raw && (!a || Object.keys(out).some(k => a[k] !== out[k]))) { try { localStorage.setItem(AVATAR_KEY, fixed); } catch (e) {} }
+  return out;
+}
+export function resetAvatar() {
+  try { localStorage.removeItem(AVATAR_KEY); } catch (e) {}
+  return { ...DEFAULT_AVATAR };
 }
 export function hasAvatar() { try { return !!localStorage.getItem(AVATAR_KEY); } catch (e) { return false; } }
 export function saveAvatar(a) {
+  a = cleanAvatar(a);
   try { localStorage.setItem(AVATAR_KEY, JSON.stringify(a)); } catch (e) {}
   window.dispatchEvent(new CustomEvent('kinetic:avatarchange', { detail: a }));
 }
 
 const loader = new GLTFLoader();
+// Load the model's textures through <img>, which the page's security policy always allows.
+loader.register((parser) => {
+  parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+  return { name: 'KINETIC_img_textures' };
+});
 const cache = {};
+function withTimeout(p, ms, what) {
+  let t;
+  return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' took too long to load')), ms); })]).finally(() => clearTimeout(t));
+}
 function loadModel(name) {
   if (!cache[name]) {
-    const url = 'assets/models/' + name + '.glb?v=2';
-    cache[name] = loader.loadAsync(url).catch(() => loader.loadAsync(url + '&r=' + Date.now())).then(g => g.scene);
+    const url = 'assets/models/' + name + '.glb?v=3';
+    const get = (u) => withTimeout(loader.loadAsync(u), 20000, name);
+    cache[name] = get(url).catch(() => get(url + '&r=' + Date.now())).then(g => g.scene);
     cache[name].catch(() => { delete cache[name]; });
   }
   return cache[name];
@@ -179,7 +204,12 @@ export class Avatar {
     this.setupBeard();
     this.makeHeadMount();
     this.browBase = this.byMat.Eyebrow.geometry.attributes.position.array.slice();
-    await this.update(cfg || loadAvatar());
+    try { await this.update(cfg || loadAvatar()); }
+    catch (e) {
+      // If the saved look can't be built, fall back to the default avatar.
+      console.warn('Avatar look failed, using the default:', e);
+      await this.update(resetAvatar());
+    }
     return this;
   }
 
@@ -408,6 +438,7 @@ export class Avatar {
   }
 
   async update(cfg) {
+    cfg = cleanAvatar(cfg);
     this.cfg = { ...cfg };
     const my = ++this.token;
     const top = TOPS[cfg.top] || TOPS.tee, bot = BOTTOMS[cfg.bottom] || BOTTOMS.pants;
@@ -416,7 +447,7 @@ export class Avatar {
     if (my !== this.token) return;
 
     hideZones(this.body, top[1] | bot[1] | ZONES.feet);
-    for (const m of this.parts.bottom.meshes) hideZones(m, top[1]);
+    if (this.parts.bottom) for (const m of this.parts.bottom.meshes) hideZones(m, top[1]);
 
     tint(this.body.material, cfg.skin);
     tint(this.byMat.Iris.material, cfg.eyes);
@@ -476,6 +507,7 @@ export class Avatar {
     this.collar.visible = cfg.top === 'fencing';
 
     this.scale = H / (BASE_HEIGHT + (this.addedH || 0));
+    if (!Number.isFinite(this.scale) || this.scale <= 0) this.scale = 1;
     this.space.scale.setScalar(this.scale);
   }
 

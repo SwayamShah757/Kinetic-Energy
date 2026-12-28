@@ -436,7 +436,16 @@
     function ageLabel() { return AGE && st.ageGroup ? AGE.label(st.ageGroup) : null; }
     function isYouth() { return st.ageGroup === "under13" || st.ageGroup === "13-17"; }
 
-    function context() { return st.sport || TYPE_SPORT[m.movement] || "athletic"; }
+    function context() {
+      // An unsupported sport the user named (tennis, swimming...) keeps its own search.
+      if (st.sport && !namedSport(st.sport) && match(SPORTS, st.sport)) return st.sport;
+      var K = global.Kinetic, chosen = K && K.chosenSport ? K.chosenSport() : null;
+      var mine = namedSport(st.sport);
+      if (mine && !chosen) return SPORT_QUERY[mine];
+      var app = appSport();
+      if (app) return SPORT_QUERY[app];
+      return st.sport || TYPE_SPORT[m.movement] || "athletic";
+    }
     function pickIssue() {
       if (!report) return null;
       if (st.concern) {
@@ -458,13 +467,15 @@
       var ctx = context();
       var issue = pickIssue();
       var focus = topic || st.concern || (issue && issue.topic) || "form";
+      var own = namedSport(ctx), other = namedSport(focus);
+      if (own && other && other !== own) focus = "form";
       var q = ctx + " drills " + focus;
       if (st.level === "beginner") q += " beginner";
       if (st.ageGroup === "60plus") q += " low impact";
       return withAgeWords(q);
     }
     function absorb(q) {
-      if (!st.sport) st.sport = eventName(q);
+      if (!st.sport) { st.sport = eventName(q); var ns = namedSport(q); if (ns && namedSport(st.sport || "") !== ns) st.sport = SPORT_QUERY[ns]; }
       if (!st.level) st.level = match(LEVELS, q);
       if (!st.concern) { var c = match(CONCERNS, q); if (c) { st.concern = c; st.concernText = q; } }
     }
@@ -632,6 +643,16 @@
         chips: st.stage === "done" ? doneChips() : st.stage === "age" ? AGE_CHIPS.slice() : st.stage === "goal" ? goalChips() : null };
     }
 
+    // "Give me a demo for fencing" shows that sport's demo and matching videos right away.
+    function demoReply(q) {
+      var pick = demoFor({ question: q, intent: "demo" }, { state: st }, appSport(), null);
+      var query = withAgeWords(demoQuery(pick));
+      st.lastQuery = query;
+      var pre = st.stage === "age" ? "\n\nWhen you're ready, tell me your age group so I can tailor the advice." : "";
+      return { text: "Here's a " + SPORT_QUERY[pick.sport] + " demo: " + MOVE_QUERY[pick.sport][pick.id] + "." + pre, moments: [], videoQuery: query, intent: "demo",
+        chips: st.stage === "done" ? doneChips() : st.stage === "age" ? AGE_CHIPS.slice() : st.stage === "goal" ? goalChips() : null };
+    }
+
     // Age mentioned later ("I'm 15", "change age group").
     function ageChange(q) {
       if (/\b(change|update|correct)\b.{0,12}\bage\b|\bmy age group\b\?/i.test(q) && !(AGE && AGE.parse(q, false))) {
@@ -660,6 +681,7 @@
         var g2 = AGE ? AGE.parse(q, true) : null;
         if (g2) { setAge(g2, yearsIn(q)); var ra = ageAck(true); return { text: ra, moments: [], intent: "age", ageChanged: true, chips: st.stage === "done" ? doneChips() : null }; }
       }
+      if (isDemoRequest(q)) return demoReply(q);
       var vr = videoRequest(q);
       if (vr) return videos(vr);
       if (st.stage === "age") {
@@ -688,7 +710,9 @@
           absorb(q);
           return nextFollowUp();
         case "sport":
-          st.sport = eventName(q) || clean(q).toLowerCase().slice(0, 30) || TYPE_SPORT[m.movement];
+          var ns = namedSport(q);
+          st.sport = eventName(q) || (ns ? SPORT_QUERY[ns] : "") || clean(q).toLowerCase().slice(0, 30) || TYPE_SPORT[m.movement];
+          if (ns && namedSport(st.sport) !== ns) st.sport = SPORT_QUERY[ns];
           absorb(q);
           return nextFollowUp();
         case "level":
@@ -737,6 +761,11 @@
   function config() { return global.MOVECHAT_CONFIG || {}; }
 
   async function ask(question, m, pose, history, coach) {
+    var a = await askCoach(question, m, pose, history, coach);
+    a.question = String(question || "");
+    return a;
+  }
+  async function askCoach(question, m, pose, history, coach) {
     var endpoint = config().chatEndpoint;
     var localReply = coach ? coach.reply(question) : null;
     // Safety/age steps stay local so the age group is handled consistently (and the backend can't skip them).
@@ -764,6 +793,7 @@
         if (!data || typeof data.answer !== "string" || !data.answer.trim()) throw new Error("missing answer");
         var vq = typeof data.videoQuery === "string" && data.videoQuery.trim() ? data.videoQuery.trim() : (localReply && localReply.videoQuery) || null;
         return { text: data.answer, moments: Array.isArray(data.moments) ? data.moments : [], intent: "llm", source: "llm",
+          localIntent: localReply ? localReply.intent : null, drill: localReply ? localReply.drill : null,
           videoQuery: vq, chips: localReply ? localReply.chips : null };
       } catch (e) {
         var local = localReply || answerLocal(question, m, pose);
@@ -779,39 +809,149 @@
 
   /* ---------------- Avatar demo matching ----------------
    * Maps drill and advice keywords to a move in demos.js. kinetic.js shows it next to the videos.
+   * Order: sport or move named in the user's message, then the sport picker / analyzed clip.
    */
-  var DEMO_SPORT = { sprint: "sprint", running: "sprint", fencing: "fencing", soccer: "soccer", football: "soccer",
-    jumping: "vertical_jump", basketball: "vertical_jump", volleyball: "vertical_jump", "strength training": "squat", squat: "squat", baseball: "pitching" };
+  // Sport names. Checked in this order, so "squat jump" is a jump and "baseball swing" is batting.
+  var SPORT_NAMES = [
+    [/fenc|\b[eé]p[eé]e|\bfoils?\b|\bsab(re|er)s?\b/i, "fencing"],
+    [/squat[\s-]*jumps?|jump[\s-]*squats?/i, "vertical_jump"],
+    [/batt(ing|er|ers)\b|\bbats?\b|\bhitt(ing|er|ers)\b|\bhit(ting)? a (base)?ball\b|baseball swing|softball swing/i, "batting"],
+    [/pitch(ing|er|ers|es)?\b|\bthrow(ing|s)?\b/i, "pitching"],
+    [/baseball|softball/i, "pitching"],
+    [/soccer|football|\bfutbol\b/i, "soccer"],
+    [/squat(s|ting)?\b|strength training/i, "squat"],
+    [/vertical|\bjump(s|ing|er)?\b|basketball|volleyball|\bdunk/i, "vertical_jump"],
+    [/sprint|\b(60|100|200|400)\s?m\b|\bdash\b|\brunn?(ing|er|ers|s)?\b|\bjog(ging|s)?\b|\btrack (and|&) field\b/i, "sprint"]
+  ];
+  // Move names that clearly belong to one sport.
+  var MOVE_NAMES = [
+    [/en[\s-]?garde|engarde|on[\s-]?guard|fencing (stance|guard)/i, "fencing", "engarde"],
+    [/lung(e|es|ing)\b/i, "fencing", "lunge"],
+    [/parr(y|ies|ying)|riposte/i, "fencing", "parry4"],
+    [/fl[eè]che|flesche/i, "fencing", "fleche"],
+    [/\badvanc(e|es|ing)\b(?!d)/i, "fencing", "advance"],
+    [/\bretreat(s|ing)?\b/i, "fencing", "retreat"],
+    [/block[\s-]*starts?|starting blocks?|sprint start/i, "sprint", "start"],
+    [/high[\s-]*knees?|a[\s-]*skips?/i, "sprint", "highknees"],
+    [/sprint stride|sprint(ing)? form/i, "sprint", "sprint"],
+    [/\bjog(ging|s)?\b/i, "sprint", "jog"],
+    [/counter[\s-]?movement|\bcmj\b/i, "vertical_jump", "cmj"],
+    [/squat[\s-]*jumps?|jump[\s-]*squats?/i, "vertical_jump", "squatjump"],
+    [/soft land(ing)?|land(ing)? (softly|safely)/i, "vertical_jump", "landing"],
+    [/balance point|wind[\s-]?up|leg (lift|kick)|knee lift/i, "pitching", "balance"],
+    [/follow[\s-]*through/i, "pitching", "follow"],
+    [/batting stance|hitting stance/i, "batting", "stance"],
+    [/load(ing)? (and|&) strid|batting load|\bload(ing)? up\b/i, "batting", "load"],
+    [/(baseball|batting|bat) swing|swing(ing)? (a|the) bat/i, "batting", "swing"],
+    [/instep|laces|shoot(ing)? (a|the) ball|\bkick(s|ing)?\b/i, "soccer", "kick"],
+    [/inside[\s-]*foot|\bpass(es|ing)?\b/i, "soccer", "pass"],
+    [/dribbl/i, "soccer", "dribble"],
+    [/goblet/i, "squat", "goblet"],
+    [/pause[d]?[\s-]*squats?/i, "squat", "pause"],
+    [/body[\s-]*weight squats?|air squats?/i, "squat", "squat"]
+  ];
+  // Words that only pick a move once the sport is known.
   var DEMO_WORDS = {
-    fencing: [[/recover/i, "recovery"], [/parry|defen[cs]e|block/i, "parry4"], [/fl[eè]che/i, "fleche"], [/retreat|back ?step/i, "retreat"],
-      [/advance|footwork|cadence|quick feet/i, "advance"], [/guard|stance|balance|posture|en garde/i, "engarde"], [/lunge|reach|attack|power|explos/i, "lunge"]],
-    sprint: [[/start|accelerat|block/i, "start"], [/knee drive|high knee|knees?\b|cadence|turnover/i, "highknees"], [/jog|endurance|stamina|easy|relax/i, "jog"], [/stride|arm|speed|sprint/i, "sprint"]],
-    vertical_jump: [[/land|cave|valg|align|knee/i, "landing"], [/squat jump|static/i, "squatjump"], [/jump|power|explos|arm/i, "cmj"]],
-    pitching: [[/balance|wind-?up|knee lift/i, "balance"], [/follow|finish/i, "follow"], [/pitch|throw|arm/i, "pitch"]],
+    fencing: [[/recover/i, "recovery"], [/parr|defen[cs]e|block|riposte/i, "parry4"], [/fl[eè]che|flesche/i, "fleche"], [/retreat|back ?step/i, "retreat"],
+      [/advanc(?!ed)|footwork|cadence|quick feet/i, "advance"], [/guard|stance|balance|posture|garde/i, "engarde"], [/lung|reach|attack|power|explos/i, "lunge"]],
+    sprint: [[/start|accelerat|block/i, "start"], [/knee drive|high knee|knees?\b|cadence|turnover|a[\s-]*skip/i, "highknees"], [/jog|endurance|stamina|easy|relax/i, "jog"], [/stride|arm|speed|sprint|form/i, "sprint"]],
+    vertical_jump: [[/land|cave|valg|align|knee/i, "landing"], [/squat[\s-]*jump|jump[\s-]*squat|static/i, "squatjump"], [/jump|counter|cmj|power|explos|arm/i, "cmj"]],
+    pitching: [[/balance|wind[\s-]?up|knee lift|leg lift/i, "balance"], [/follow|finish/i, "follow"], [/pitch|throw|arm/i, "pitch"]],
     batting: [[/stance|balance|posture/i, "stance"], [/load|stride|timing/i, "load"], [/swing|bat|hit/i, "swing"]],
-    soccer: [[/pass/i, "pass"], [/dribbl|touch|control|footwork/i, "dribble"], [/kick|shoot|shot|strike/i, "kick"]],
-    squat: [[/goblet|kettlebell|weight/i, "goblet"], [/pause|hold|control|depth|deep/i, "pause"], [/squat|knee|form/i, "squat"]]
+    soccer: [[/pass|inside[\s-]*foot/i, "pass"], [/dribbl|touch|control|footwork/i, "dribble"], [/kick|shoot|shot|strike|instep|laces/i, "kick"]],
+    squat: [[/goblet|kettlebell|dumbbell|weight(?! squat)/i, "goblet"], [/pause|hold|control|depth|deep/i, "pause"], [/squat|knee|form/i, "squat"]]
   };
   var DEMO_DEFAULT = { fencing: "lunge", sprint: "sprint", vertical_jump: "cmj", pitching: "pitch", batting: "swing", soccer: "kick", squat: "squat" };
+  var SPORT_QUERY = { fencing: "fencing", sprint: "sprinting", vertical_jump: "vertical jump", pitching: "baseball pitching", batting: "baseball batting", soccer: "soccer", squat: "squat" };
+  var MOVE_QUERY = {
+    fencing: { engarde: "en garde stance", advance: "advance footwork", retreat: "retreat footwork", lunge: "lunge", recovery: "lunge recovery", parry4: "parry 4", fleche: "fleche" },
+    sprint: { sprint: "stride form", start: "block start", jog: "easy jog form", highknees: "high knees" },
+    vertical_jump: { cmj: "countermovement jump", squatjump: "squat jump", landing: "soft landing" },
+    pitching: { pitch: "mechanics", balance: "balance point", follow: "follow through" },
+    batting: { swing: "swing", stance: "stance", load: "load and stride" },
+    soccer: { kick: "instep kick", pass: "inside foot pass", dribble: "dribbling" },
+    squat: { squat: "bodyweight form", goblet: "goblet squat", pause: "pause squat" }
+  };
 
-  // current: the sport chosen in the app (or null when auto-detecting).
+  function namedSport(s) {
+    s = String(s || "");
+    var sp = match(SPORT_NAMES, s);
+    if (sp === "pitching" && /baseball|softball/i.test(s) && !/pitch|throw/i.test(s) && /swing|hit|bat/i.test(s)) return "batting";
+    if (sp) return sp;
+    for (var i = 0; i < MOVE_NAMES.length; i++) if (MOVE_NAMES[i][0].test(s)) return MOVE_NAMES[i][1];
+    return null;
+  }
+  function namedMove(sport, s) {
+    s = String(s || "");
+    // "lunge recovery" should be recovery, not lunge.
+    if (sport === "fencing" && /recover/i.test(s)) return "recovery";
+    for (var i = 0; i < MOVE_NAMES.length; i++) if (MOVE_NAMES[i][1] === sport && MOVE_NAMES[i][0].test(s)) return MOVE_NAMES[i][2];
+    return null;
+  }
+  function isDemoRequest(q) {
+    var s = String(q || "").toLowerCase();
+    if (/\b(demos?|demonstrat(e|ion|ions)|show me how|how (do i|to) (do|perform))\b/.test(s)) return true;
+    return /^(can you |please |pls )?(show|teach) me\b/.test(s) && !/video|youtube|tutorial|watch/.test(s) && !!namedSport(s);
+  }
+  // The sport chosen in the picker, or the one detected from the analyzed clip.
+  function appSport() {
+    var K = global.Kinetic;
+    var s = K && K.activeSport ? K.activeSport() : null;
+    return DEMO_WORDS[s] ? s : null;
+  }
+  function demoQuery(pick) {
+    var sq = SPORT_QUERY[pick.sport], mq = MOVE_QUERY[pick.sport][pick.id];
+    var seen = {};
+    return (sq + " " + mq + " technique tutorial").split(" ").filter(function (w) { if (seen[w]) return false; seen[w] = 1; return true; }).join(" ");
+  }
+
+  // current: the sport chosen in the app (or null when auto-detecting). fallback: the analyzed clip's sport.
   function demoFor(a, coach, current, fallback) {
     var st = (coach && coach.state) || {};
-    var text = [a.videoQuery, a.drill, st.concern, st.goal, a.text].filter(Boolean).join(" ");
-    var said = String(st.sport || st.goal || "");
-    var fromCoach = DEMO_SPORT[said] || DEMO_SPORT[match(SPORTS, said)] || (/sprint|\brun/i.test(said) ? "sprint" : null);
-    var sport = current || fromCoach || fallback || "fencing";
-    if (!current && sport === "pitching" && /bat|hit|swing/i.test(text)) sport = "batting";
+    var q = String(a.question || "");
+    var kind = a.localIntent || a.intent;
+    var asked = namedSport(q);
+    // The plan arrives a few turns after the user typed their goal and sport.
+    var fromGoal = kind === "coach" ? (namedSport(st.sport) || namedSport(st.goal)) : null;
+    var sport = asked || fromGoal || current || fallback || "fencing";
     if (!DEMO_WORDS[sport]) sport = "fencing";
+    var id = namedMove(sport, q) || match(DEMO_WORDS[sport], q.replace(new RegExp(SPORT_QUERY[sport], "ig"), ""));
+    if (id) return { sport: sport, id: id };
+    if (kind === "demo" || (asked && kind === "videos")) return { sport: sport, id: DEMO_DEFAULT[sport] };
     // Check the most specific sources first.
-    var sources = a.intent === "videos" ? [a.text, a.videoQuery, st.concern, st.goal] : [a.drill, st.concern, a.videoQuery, st.goal, a.text];
+    var sources = kind === "videos" ? [a.text, a.videoQuery, st.concern, st.goal] : [st.concernText, a.drill, st.concern, st.goal, a.videoQuery, a.text];
     for (var i = 0; i < sources.length; i++) {
       if (!sources[i]) continue;
-      var id = match(DEMO_WORDS[sport], String(sources[i]));
+      var src = String(sources[i]), other = namedSport(src);
+      if (other && other !== sport) continue; // advice about a different sport
+      id = match(DEMO_WORDS[sport], src);
       if (id) return { sport: sport, id: id };
     }
     return { sport: sport, id: DEMO_DEFAULT[sport] };
   }
 
-  global.ChatKit = { demoFor: demoFor, createCoach: createCoach, videoRequest: videoRequest, answerLocal: answerLocal, ask: ask, detectIntent: detectIntent, SUGGESTIONS: SUGGESTIONS, suggestionsFor: suggestionsFor };
+  // Keep the YouTube search on the same sport (and named move) as the avatar demo.
+  function alignQuery(a, pick) {
+    var vq = String(a.videoQuery || "");
+    var q = String(a.question || "");
+    var kind = a.localIntent || a.intent;
+    var other = match(SPORTS, q);
+    if (other && !namedSport(q)) return vq; // e.g. tennis
+    var inQuery = namedSport(vq);
+    if (kind === "coach" && a.coachSport && !namedSport(a.coachSport) && match(SPORTS, a.coachSport) && !namedSport(q)) return vq;
+    if (kind === "demo" || (namedSport(q) && namedMove(pick.sport, q)) || inQuery !== pick.sport) {
+      var AGE = global.ReportKit && global.ReportKit.age;
+      var base = demoQuery(pick);
+      if (kind !== "demo" && !namedMove(pick.sport, q)) {
+        // Keep the topic the user asked about, but swap in the right sport.
+        var topic = (videoRequest(q) || {}).topic || "";
+        if (topic && !namedSport(topic)) base = SPORT_QUERY[pick.sport] + " " + topic + " drills";
+      }
+      var w = AGE && a.ageGroup ? AGE.videoWords(a.ageGroup) : "";
+      return w ? base + " " + w : base;
+    }
+    return vq;
+  }
+
+  global.ChatKit = { demoFor: demoFor, alignQuery: alignQuery, namedSport: namedSport, createCoach: createCoach, videoRequest: videoRequest, answerLocal: answerLocal, ask: ask, detectIntent: detectIntent, SUGGESTIONS: SUGGESTIONS, suggestionsFor: suggestionsFor };
 })(typeof window !== "undefined" ? window : globalThis);

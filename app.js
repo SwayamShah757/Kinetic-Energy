@@ -313,6 +313,50 @@
       .catch(function () { showError("Example data not found."); });
   }
 
+  // One-click samples: real clips with movement data computed ahead of time (no credits used).
+  // credit: [Wikimedia Commons file, author, license]
+  var SAMPLES = {
+    fencing: { name: "Fencing", credit: ["Coupe du Monde juniors Dourdan - 10.webm", "Shev123", "CC0"] },
+    sprint: { name: "Sprint", credit: ["Triple jump Athletissima 2012.ogv", "Fanny Schertzer", "CC BY 3.0"] },
+    vertical_jump: { name: "Vertical jump", credit: ["Conditional Drill- Tuck Jump.webm", "Army Combat Fitness Test", "Public domain"] },
+    pitching: { name: "Pitching", credit: ["Kyle Harrison vs. Rockies 2023.mpg", "HRVdriveblue4449", "CC BY 4.0"] },
+    batting: { name: "Batting", credit: ["Wetherholt homerun and first hit.webm.360p.webm", "Johnmaxmena2", "CC0"] },
+    soccer: { name: "Soccer", credit: ["Boykickingball-slowmotion-tokyo-20160423.webm", "Nesnad", "CC BY 4.0"] },
+    squat: { name: "Squat", credit: ["Squat - exercise demonstration video.webm", "FitnessScape", "CC BY 3.0"] }
+  };
+  function sampleSport() {
+    var sel = $("sampleSport");
+    return sel && SAMPLES[sel.value] ? sel.value : "fencing";
+  }
+  function loadSample(sport) {
+    if (state.busy) return;
+    var id = typeof sport === "string" && SAMPLES[sport] ? sport : sampleSport();
+    var label = SAMPLES[id].name + " sample", base = "sample/" + id + "_sample";
+    state.busy = true;
+    fetch(base + ".pose.json?v=5").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        state.busy = false;
+        state.videoUrl = base + ".mp4?v=5"; state.offset = 0; state.jobId = null;
+        if (window.Kinetic && window.Kinetic.chooseSport) window.Kinetic.chooseSport(id);
+        loadRaw(d, label);
+        if (state.hasVideo) $("videoLabel").textContent = label;
+        setPlaying(true);
+      })
+      .catch(function () { state.busy = false; showError("The " + label.toLowerCase() + " couldn't load. Double-click start.command to run Kinetic."); });
+  }
+  function showSampleChoice(id) {
+    var sel = $("sampleSport"), btn = $("sampleBtn"), cr = $("sampleCredit");
+    if (!sel || !SAMPLES[id]) return;
+    sel.value = id;
+    btn.textContent = "▶ Try a " + SAMPLES[id].name.toLowerCase() + " sample";
+    var c = SAMPLES[id].credit, link = document.createElement("a");
+    link.href = "https://commons.wikimedia.org/wiki/File:" + encodeURIComponent(c[0].replace(/ /g, "_"));
+    link.target = "_blank"; link.rel = "noopener"; link.textContent = c[1];
+    cr.textContent = "Real clip, ready instantly · uses no credits · Video: ";
+    cr.appendChild(link);
+    cr.appendChild(document.createTextNode(" (" + c[2] + ", edited)"));
+  }
+
   /* ---------------- Skeleton viewer ---------------- */
   var viewer = $("viewer");
   var vctx = viewer.getContext("2d");
@@ -892,6 +936,11 @@
       }
       if (a.chips) renderChips(a.chips);
       if (a.videoQuery) {
+        // Pick the avatar demo first so the videos match the same sport and move.
+        var K = window.Kinetic;
+        a.ageGroup = coach.state.ageGroup; a.coachSport = coach.state.sport;
+        a.demo = ChatKit.demoFor(a, coach, K && K.chosenSport ? K.chosenSport() : null, K && K.activeSport ? K.activeSport() : "fencing");
+        a.videoQuery = ChatKit.alignQuery(a, a.demo);
         var loading = document.createElement("span");
         loading.className = "note"; loading.textContent = "Finding videos…";
         div.appendChild(loading);
@@ -936,6 +985,22 @@
     $("clipStatus").textContent = "No clip loaded";
   });
   document.querySelectorAll("[data-example]").forEach(function (b) { b.addEventListener("click", loadExample); });
+  var sampleBtn = $("sampleBtn");
+  if (sampleBtn) {
+    sampleBtn.addEventListener("click", function () { loadSample(); });
+    var sampleSel = $("sampleSport");
+    if (sampleSel) {
+      Object.keys(SAMPLES).forEach(function (id) { var o = document.createElement("option"); o.value = id; o.textContent = SAMPLES[id].name; sampleSel.appendChild(o); });
+      var saved = "fencing";
+      try { saved = localStorage.getItem("kinetic.sport") || "fencing"; } catch (e) {}
+      showSampleChoice(SAMPLES[saved] ? saved : "fencing");
+      // Only loading the sample changes the main sport.
+      sampleSel.addEventListener("change", function () { showSampleChoice(sampleSel.value); });
+      window.addEventListener("kinetic:sport", function (e) { showSampleChoice(e.detail); });
+    }
+    var dz = $("dropZone"), sw = sampleBtn.parentNode;
+    new MutationObserver(function () { sw.hidden = dz.hidden; }).observe(dz, { attributes: true, attributeFilter: ["hidden"] });
+  }
   $("personSel").addEventListener("change", function (e) { if (state.raw) loadRaw(state.raw, state.label, +e.target.value); });
   $("printBtn").addEventListener("click", function () { window.print(); });
   // Always include the safety tips in the downloaded/printed report.
@@ -1012,6 +1077,6 @@
   requestAnimationFrame(tick);
 
   // Exposed for debugging / automated checks.
-  window.MoveChatApp = { loadRaw: loadRaw, loadExample: loadExample, chooseFile: chooseFile, analyze: analyze,
+  window.MoveChatApp = { loadRaw: loadRaw, loadExample: loadExample, loadSample: loadSample, chooseFile: chooseFile, analyze: analyze,
     state: state, seekTo: seekTo, askQuestion: askQuestion };
 })();

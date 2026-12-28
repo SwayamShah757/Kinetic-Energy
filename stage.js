@@ -8,7 +8,8 @@ export const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(p
 export class Stage {
   constructor(host, { scene = 'studio', cam = [2.6, 1.5, 2.6], target = [0, 0.9, 0], mini = false } = {}) {
     this.host = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: !mini, powerPreference: mini ? 'low-power' : 'default' });
+    try { this.renderer = new THREE.WebGLRenderer({ antialias: !mini, powerPreference: mini ? 'low-power' : 'default' }); }
+    catch (e) { this.renderer = new THREE.WebGLRenderer({ antialias: false }); }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mini ? 1 : 1.75));
     this.renderer.shadowMap.enabled = !mini;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -38,7 +39,11 @@ export class Stage {
     this.ro.observe(host);
     this.resize();
     // Recover if the browser drops the WebGL context.
-    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); this.lost = true;
+      if (this.disposed) return;
+      setTimeout(() => { if (this.lost && !this.disposed && this.onLost) this.onLost(new Error('The 3D graphics were interrupted')); }, 2500);
+    });
     this.canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.size = ''; this.resize(); });
     let last = performance.now();
     const loop = (now) => {
@@ -51,7 +56,11 @@ export class Stage {
       // Resize here too, in case the host was shown after being hidden at 0 size.
       if (this.size !== w + 'x' + h) this.resize();
       if (this.onFrame) {
-        try { this.onFrame(dt, now / 1000); } catch (e) { if (!this.warned) { this.warned = true; console.warn('3D frame error:', e); } }
+        try { this.onFrame(dt, now / 1000); this.frameErrors = 0; } catch (e) {
+          if (!this.warned) { this.warned = true; console.warn('3D frame error:', e); }
+          this.frameErrors = (this.frameErrors || 0) + 1;
+          if (this.frameErrors === 30 && this.onLost) this.onLost(e);
+        }
       }
       this.controls.update();
       this.renderer.render(this.scene, this.camera);

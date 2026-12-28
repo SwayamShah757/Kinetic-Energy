@@ -35,7 +35,13 @@ body[data-ksec="board"] #landing, body[data-ksec="board"] #results, body[data-ks
 /* 3D stages */
 .k-stage { position: relative; overflow: hidden; border-radius: 14px; background: var(--stage, #031226); }
 .k-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.k-3d-fail { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 20px; text-align: center; color: #c5d8e6; }
+.k-3d-fail { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 16px; text-align: center; color: #e8f4f8; background: rgba(3, 18, 38, .92); }
+.k-3d-fail p { margin: 0; }
+.k-3d-fail .k-row { justify-content: center; }
+.k-3d-why { font-size: .75rem; opacity: .7; max-width: 32ch; }
+.k-3d-loading { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #c5d8e6; font-size: .85rem; pointer-events: none; }
+.k-replay-stage .k-3d-fail { padding-top: 44px; font-size: .85rem; }
+.k-replay-stage .k-3d-fail .btn { padding: 5px 10px; font-size: .75rem; }
 .k-badge { position: absolute; left: 12px; top: 12px; z-index: 1; background: rgba(4, 22, 47, .75); color: #e8f4f8; font-size: .75rem; font-weight: 700; padding: 5px 10px; border-radius: 999px; pointer-events: none; }
 
 /* Avatar creator */
@@ -131,3 +137,48 @@ body[data-ksec="board"] #landing, body[data-ksec="board"] #results, body[data-ks
 .k-mini-ph { position: absolute; inset: 0; display: grid; place-items: center; color: #c5d8e6; font-size: .8rem; }
 .k-mini-tip { margin: 8px 0; font-size: .82rem; color: var(--muted); }
 .k-mini .btn { padding: 5px 12px; font-size: .8rem; }
+
+/* Real technique video beside the avatar demo */
+.k-demo-grid.k-has-real { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.k-demo-grid.k-has-real .k-demo-stage { height: min(56vh, 520px); min-height: 320px; }
+.k-demo-grid.k-has-real .k-demo-side { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px 16px; align-items: start; }
+.k-demo-grid.k-has-real .k-moves { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.k-demo-grid.k-has-real .k-tip { grid-column: 2; grid-row: 1 / span 3; }
+.k-demo-grid.k-has-real .k-demo-side > [data-open-avatar] { justify-self: start; }
+.k-real { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.k-real-frame { position: relative; flex: 1; min-height: 240px; border-radius: 14px; overflow: hidden; background: #000; }
+.k-real-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.k-real-title { margin: 0; font-size: .85rem; color: var(--muted); }
+.k-real-title b { color: var(--text); }
+.k-real-title a { color: var(--accent); }
+.k-real-note { margin: 0; font-size: .78rem; color: var(--muted); }
+@media (max-width: 860px) {
+  .k-demo-grid.k-has-real { grid-template-columns: 1fr; }
+  .k-demo-grid.k-has-real .k-demo-stage { height: 46vh; min-height: 280px; }
+  .k-real-frame { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+  .k-demo-grid.k-has-real .k-demo-side { display: flex; }
+}
+
+/* Fencing sample button */
+.k-sample-btn { display: inline-flex; align-items: center; gap: 8px; }
+.k-sample-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.k-sample-wrap small { color: var(--muted); font-size: .75rem; }
+
+/* Header logo goes home */
+.topbar .logo[role="button"] { cursor: pointer; }
+.topbar .logo[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Sample picker for every sport */
+.k-sample-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.k-sample-wrap small { text-align: center; }
+.k-sample-wrap small a { color: inherit; }
+
+/* Settings panel */
+.k-settings { position: fixed; z-index: 900; width: min(280px, calc(100vw - 16px)); padding: 14px; border-radius: 14px; background: var(--panel, #111823); color: var(--text); border: 1px solid var(--line); box-shadow: 0 12px 36px rgba(0,0,0,.35); }
+.k-settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.k-settings-x { background: none; border: 0; color: inherit; cursor: pointer; font-size: 1rem; padding: 4px; }
+.k-settings-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
+.k-settings-row input { accent-color: var(--accent); }
+.k-settings-row input[type="checkbox"] { width: 18px; height: 18px; }
+.k-settings-row input[type="range"] { width: 140px; }
+.k-settings .hint { margin: 6px 0 0; }

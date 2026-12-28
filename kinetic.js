@@ -1,10 +1,10 @@
 /* kinetic.js — wires the avatar creator, technique demos, avatar replay and leaderboard into the app. */
 import * as THREE from 'three';
-import { Stage, reducedMotion } from './stage.js?v=2';
-import { Avatar, OPTIONS, loadAvatar, saveAvatar, hasAvatar } from './avatar.js?v=2';
+import { Stage, reducedMotion } from './stage.js?v=3';
+import { Avatar, OPTIONS, loadAvatar, saveAvatar, hasAvatar, resetAvatar } from './avatar.js?v=3';
 import { SCENES, sceneForSport, sportForMovement } from './scenes.js?v=2';
 import { DEMOS, sample, poseAvatar, idlePose, duration } from './demos.js?v=2';
-import { Retarget, canRetarget } from './retarget.js?v=2';
+import { Retarget, canRetarget } from './retarget.js?v=3';
 import * as LB from './leaderboard.js?v=2';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -12,9 +12,27 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 const app = () => window.MoveChatApp;
 
-function fail3d(host, e) {
+function fail3d(host, e, retry) {
   console.warn('3D view unavailable:', e);
-  host.appendChild(el('<p class="k-3d-fail">The 3D view couldn\'t load. Check your internet connection and reload.</p>'));
+  host.querySelector('.k-3d-fail')?.remove();
+  const why = String((e && e.message) || e || '').slice(0, 120);
+  const box = el('<div class="k-3d-fail" role="alert"><p><b>Your avatar couldn\'t load.</b></p>' +
+    '<p class="k-3d-why">' + esc(why) + '</p>' +
+    '<div class="k-row"><button type="button" class="btn" data-f3="retry">Try again</button>' +
+    '<button type="button" class="btn btn-primary" data-f3="reset">Reset avatar</button></div></div>');
+  box.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-f3]'); if (!b) return;
+    ev.stopPropagation();
+    if (b.dataset.f3 === 'reset') resetAvatar();
+    if (retry) retry(); else location.reload();
+  });
+  host.appendChild(box);
+}
+// Show a loading note, and turn a stalled load into a visible error.
+function loading3d(host) {
+  const n = el('<p class="k-3d-loading">Loading your avatar…</p>');
+  host.appendChild(n);
+  return () => n.remove();
 }
 
 /* ================= Avatar creator ================= */
@@ -291,15 +309,19 @@ function buildCreator() {
   document.body.appendChild(root);
   const c = { root, cfg: loadAvatar(), tab: 'Body', onDone: null, onBack: null };
   const host = $('#kAvatarStage', root);
+  const done = loading3d(host);
+  const fail = (e) => { done(); c.failed = true; fail3d(host, e, () => openCreator({ onboarding: c.onboarding, onDone: c.onDone, onBack: c.onBack })); };
   try {
     c.stage = new Stage(host, { scene: 'studio', cam: [0.6, 1.15, 3.6], target: [0, 0.92, 0] });
+    c.stage.onLost = fail;
     c.avatar = new Avatar();
     c.ready = c.avatar.init(c.cfg).then(a => {
+      done();
       c.stage.scene.add(a.root);
       c.stage.onFrame = (dt, t) => poseAvatar(a, idlePose(reducedMotion() ? 0 : t));
       root.dataset.ready = '1';
-    }).catch(e => { c.failed = true; fail3d(host, e); });
-  } catch (e) { c.failed = true; fail3d(host, e); }
+    }).catch(fail);
+  } catch (e) { fail(e); }
 
   const setView = (v) => {
     if (!c.stage) return;
@@ -314,7 +336,7 @@ function buildCreator() {
     const r = $('[data-r="height"]', root);
     if (r) { r.value = c.cfg.height; $('#kHeightOut', root).textContent = Math.round(c.cfg.height * 100) + ' cm'; }
   };
-  const apply = () => { sync(); if (c.ready) c.ready.then(() => c.avatar.update(c.cfg)); };
+  const apply = () => { sync(); if (c.ready) c.ready.then(() => { if (!c.failed) return c.avatar.update(c.cfg); }).catch(fail); };
   const tab = (t) => {
     c.tab = t;
     root.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
@@ -396,7 +418,9 @@ const demosSec = el('<section class="k-section" id="kDemos" hidden aria-labelled
   '<div class="card k-demos"><div class="card-head"><h2 id="kDemosTitle">Technique demos</h2>' +
   '<div class="k-row"><label class="k-inline">Sport <select class="select" id="kDemoSport"></select></label>' +
   '<label class="k-inline">Background <select class="select" id="kDemoScene"></select></label></div></div>' +
-  '<div class="k-demo-grid"><div class="k-stage k-demo-stage" id="kDemoStage"><span class="k-badge">Your avatar</span></div>' +
+  '<div class="k-demo-grid" id="kDemoGrid"><div class="k-stage k-demo-stage" id="kDemoStage"><span class="k-badge">Your avatar</span></div>' +
+  '<div class="k-real" id="kReal" hidden><div class="k-real-frame" id="kRealFrame"></div>' +
+  '<p class="k-real-title" id="kRealTitle"></p><p class="k-real-note">Watch the real fencer, then match your avatar\'s move. The two play separately, so slow your avatar to 0.5× to follow along.</p></div>' +
   '<aside class="k-demo-side"><div class="k-moves" id="kMoves"></div><p class="k-tip" id="kDemoTip"></p>' +
   '<div class="k-row"><button type="button" class="btn btn-icon" id="kDemoPlay" aria-label="Pause">❚❚</button>' +
   '<select class="select" id="kDemoSpeed" aria-label="Speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>' +
@@ -424,6 +448,7 @@ function syncSport() {
   if (replay.stage) setReplaySport(s);
   showSportScore();
   board.sport = s;
+  window.dispatchEvent(new CustomEvent('kinetic:sport', { detail: s }));
   if (!boardSec.hidden) renderBoard();
 }
 function chooseSport(v) {
@@ -439,7 +464,8 @@ function showSection(s) {
   demosSec.hidden = s !== 'demos';
   boardSec.hidden = s !== 'board';
   nav.querySelectorAll('[data-sec]').forEach(b => b.dataset.sec === s ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  if (s === 'demos') ensureDemos();
+  if (s === 'demos') { ensureDemos(); if (demo) showReal(); }
+  else stopReal();
   if (s === 'board') { if (chosenSport !== 'auto' || (app() && app().state.metrics)) board.sport = activeSport(); renderBoard(); }
   if (demo && demo.stage) { demo.stage.active = s === 'demos'; if (s === 'demos') { demo.stage.resize(); requestAnimationFrame(() => demo.stage.resize()); } }
   if (replay.stage && s === 'analyze') requestAnimationFrame(() => replay.stage.resize());
@@ -456,6 +482,8 @@ function ensureDemos() {
   if (demo && demo.failed) {
     if (demo.stage) demo.stage.dispose();
     $('#kDemoStage .k-3d-fail')?.remove();
+    $('#kDemoStage .k-3d-loading')?.remove();
+    delete demosSec.dataset.ready;
     demo = null;
   }
   if (demo) return;
@@ -463,10 +491,15 @@ function ensureDemos() {
   const first = activeSport();
   demo = { sport: first, idx: 0, t: 0, playing: !reducedMotion(), speed: 1 };
   $('#kDemoSport').innerHTML = Object.keys(DEMOS).map(s => '<option value="' + s + '">' + LB.SPORTS[s].label + '</option>').join('');
+  const me = demo, done = loading3d(host);
+  const fail = (e) => { done(); me.failed = true; if (demo === me) fail3d(host, e, ensureDemos); };
   try {
     demo.stage = new Stage(host, { scene: sceneForSport(first), cam: [3.4, 1.5, 1.6], target: [0, 0.9, 0.3] });
+    demo.stage.onLost = fail;
     demo.avatar = new Avatar();
     demo.avatar.init(loadAvatar()).then(a => {
+      done();
+      if (demo !== me) return;
       demo.stage.scene.add(a.root);
       a.setFoil(demo.sport === 'fencing');
       a.setProp(DEMOS[demo.sport][demo.idx].prop);
@@ -481,8 +514,8 @@ function ensureDemos() {
         demo.stage.follow(new THREE.Vector3(0, 0.9 + Math.max(0, P.pelvis.y - a.rig.hipH) * a.scale * 0.6, 0.3 + P.pelvis.z * a.scale * 0.6), 0.05);
       };
       demosSec.dataset.ready = '1';
-    }).catch(e => { demo.failed = true; fail3d(host, e); });
-  } catch (e) { demo.failed = true; fail3d(host, e); }
+    }).catch(fail);
+  } catch (e) { fail(e); }
   setDemoSport(first);
   syncPlay();
   $('#kDemoSport').onchange = (e) => chooseSport(e.target.value);
@@ -511,6 +544,66 @@ function setMove(i) {
   document.querySelectorAll('#kMoves [data-move]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.move === i)));
   $('#kDemoTip').textContent = d.tip;
   if (demo.avatar && demo.avatar.rig) { demo.avatar.setFoil(demo.sport === 'fencing'); demo.avatar.setProp(d.prop); }
+  showReal();
+}
+
+/* Real technique videos shown beside the avatar for each sport and move (checked YouTube videos). */
+const REAL = {
+  fencing: {
+    engarde: ['IPnVcjNRMmk', 'Stance and en garde in sixte', 'The French Fencing Factory'],
+    advance: ['EnxtOnSlf6U', 'Fencing Advance and Retreat', 'Fencing4You'],
+    retreat: ['8VWYUu5jS9I', 'Footwork Drills: Advance Retreat', 'Fencing Master'],
+    lunge: ['yY0LwH47n6Y', 'Guide To Lunging In Fencing', 'Sports and Fitness'],
+    recovery: ['VIpovG7tDrs', 'Intro to Fencing: Lunge and recover back', 'Northwest Fencing Center'],
+    parry4: ['hQ8Tfj_6lIo', 'How to Think About Parry 4', 'S-Class'],
+    fleche: ['W61CSN-09j8', 'Training the Flèche', 'OSM Fencing'],
+  },
+  sprint: {
+    sprint: ['6m_fjNhRhkY', 'Proper Sprinting Form In 3 Steps', 'Outperform'],
+    start: ['xXqGZamvZjw', 'Sprinting Technique - Maximizing Block Starts', 'Outperform'],
+    jog: ['Lhrae87EpWM', '3 Minutes to Correct your Running Form', 'Richard Diaz'],
+    highknees: ['FvjmPRU3zn4', 'How to do High Knees | Forever Living UK & Ireland', 'Forever Living Products UK'],
+  },
+  vertical_jump: {
+    cmj: ['7FYEeFt9PD8', 'How To Jump Higher In Less Than 5 Minutes', 'Isaiah Rivera'],
+    squatjump: ['A-cFYWvaHr0', 'How To Do A Squat Jump | The Right Way | Well+Good', 'Well+Good'],
+    landing: ['lCxMeAhj8A0', 'ACL Injury Prevention: Jumping and Landing Technique', 'Hospital for Special Surgery'],
+  },
+  pitching: {
+    pitch: ['MZcV3PEwJrM', 'Perfect Your Pitching Mechanics', 'CHIPS Performance'],
+    balance: ['zaIwgV3g1lk', 'The Balance Point Drill Every Pitcher Should Know', 'Figure It Out Baseball'],
+    follow: ['caKHZl_J8KY', 'Finishing Pitches Like a Pro With This Follow Through Drill', 'Figure It Out Baseball'],
+  },
+  batting: {
+    swing: ['4FxVlX7Lyd0', 'Intro To Hitting A Baseball - 5 Easy Steps For Beginners - Swing Basics', 'Northern Baseball Training'],
+    stance: ['Bc2NidSLUSc', 'Baseball tutorial for kids: Batting Stance', 'FitKid App'],
+    load: ['6T5KqcXHyEw', 'Hitting Drill - Load, Stride, Pause Drill - (Baseball & Softball)', 'Kevin & Kids Batting "Baseball & Softball"'],
+  },
+  soccer: {
+    kick: ['p-wJcfbtJPQ', 'Pro Tips: Striking the Soccer Ball with Your Laces', 'Sportsy'],
+    pass: ['MO73sagJ2ak', 'How to Pass a Soccer Ball With the Inside of Your Foot', 'Soccer Handbook'],
+    dribble: ['naEccnjzLxM', 'THE BASICS OF DRIBBLING I beginner tutorial', 'Unisport'],
+  },
+  squat: {
+    squat: ['P-yaD24bUE8', 'Bodyweight Squat Tutorial - Proper Form and Technique', 'Runna'],
+    goblet: ['gCESNsDsbqk', 'Goblet Squats: Proper Form & Technique', 'BuiltLean®'],
+    pause: ['nknf16JJTZo', 'The Paused Squat: Gym Shorts (How To)', 'Barbell Logic'],
+  },
+};
+let realId = '';
+function stopReal() { $('#kRealFrame').innerHTML = ''; realId = ''; }
+function showReal() {
+  const d = demo && DEMOS[demo.sport][demo.idx];
+  const v = d && REAL[demo.sport] ? REAL[demo.sport][d.id] : null;
+  $('#kReal').hidden = !v;
+  $('#kDemoGrid').classList.toggle('k-has-real', !!v);
+  if (!v || demosSec.hidden) { stopReal(); return; }
+  if (realId === v[0]) return;
+  realId = v[0];
+  // The iframe is only created for the move being viewed.
+  $('#kRealFrame').innerHTML = '<iframe loading="lazy" title="' + esc(d.label + ': ' + v[1]) + '" src="https://www.youtube-nocookie.com/embed/' + v[0] + '?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=' + encodeURIComponent(location.origin) + '"' +
+    ' referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+  $('#kRealTitle').innerHTML = '<b>Real ' + esc(d.label) + ':</b> <a href="https://www.youtube.com/watch?v=' + v[0] + '" target="_blank" rel="noopener">' + esc(v[1]) + '</a> · ' + esc(v[2]);
 }
 
 /* ================= Avatar replay in results ================= */
@@ -544,21 +637,30 @@ function onClip() {
   showSection('analyze');
   if (!replay.wrap) setupReplay();
   showSportScore();
-  if (!canRetarget(st.pose)) { setReplayMode('stick'); return; }
+  if (!canRetarget(st.pose)) { replay.rt = null; setReplayMode('stick'); replay.autoStick = true; return; }
+  if (replay.autoStick) { replay.autoStick = false; replay.mode = 'avatar'; }
   replay.sport = activeSport();
   if (demo && demo.sport !== replay.sport) setDemoSport(replay.sport);
   $('#kReplayScene').innerHTML = sceneOptions(sceneForSport(replay.sport));
   replay.rt = new Retarget(st.pose, st.metrics);
   if (replay.failed) {
     if (replay.stage) replay.stage.dispose();
-    replay.host.querySelector('.k-3d-fail')?.remove();
+    replay.host.innerHTML = '';
+    delete replay.host.dataset.ready;
     replay.stage = null; replay.failed = false; replay.mode = 'avatar';
   }
   if (!replay.stage) {
+    const done = loading3d(replay.host);
+    let stg = null;
+    // Keep the error visible; the Stick figure button is still there as a fallback.
+    const fail = (e) => { done(); if (stg && replay.stage !== stg) return; replay.failed = true; fail3d(replay.host, e, onClip); };
     try {
-      replay.stage = new Stage(replay.host, { scene: sceneForSport(replay.sport), cam: [3.2, 1.5, 1.8], target: [0, 0.9, 0] });
+      replay.stage = stg = new Stage(replay.host, { scene: sceneForSport(replay.sport), cam: [3.2, 1.5, 1.8], target: [0, 0.9, 0] });
+      replay.stage.onLost = fail;
       replay.avatar = new Avatar();
       replay.avatar.init(loadAvatar()).then(a => {
+        done();
+        if (replay.stage !== stg) return;
         replay.stage.scene.add(a.root);
         replay.stage.onFrame = () => {
           const s = app().state;
@@ -570,8 +672,8 @@ function onClip() {
           replay.snap = false;
         };
         replay.host.dataset.ready = '1';
-      }).catch(e => { replay.failed = true; fail3d(replay.host, e); setReplayMode('stick'); });
-    } catch (e) { replay.failed = true; fail3d(replay.host, e); setReplayMode('stick'); return; }
+      }).catch(fail);
+    } catch (e) { fail(e); setReplayMode('avatar'); return; }
   }
   replay.stage.setScene(sceneForSport(replay.sport));
   const fdir = replay.rt.facing.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5);
@@ -587,7 +689,7 @@ function showSportScore() {
 function setReplaySport(s) {
   replay.sport = s;
   $('#kReplayScene').innerHTML = sceneOptions(sceneForSport(s));
-  replay.stage.setScene(sceneForSport(s));
+  if (replay.stage) replay.stage.setScene(sceneForSport(s));
 }
 window.addEventListener('kinetic:clip', onClip);
 
@@ -727,7 +829,7 @@ function startMini(c) {
   while (live.length >= MAX_MINI) stopMini(live.shift());
   let st;
   try { st = new Stage(c.host, { scene: sceneForSport(c.sport), cam: [3.2, 1.4, 2.0], target: [0, 0.95, 0.2], mini: true }); }
-  catch (e) { c.host.textContent = '3D demo unavailable'; return; }
+  catch (e) { c.ph.hidden = false; c.ph.textContent = '3D demo unavailable'; return; }
   c.stage = st;
   c.ph.hidden = true;
   const a = new Avatar();
@@ -766,10 +868,10 @@ new MutationObserver(pruneMini).observe($('#chatLog'), { childList: true });
 window.addEventListener('kinetic:coachdemo', (e) => {
   const { div, answer, coach } = e.detail;
   if (!window.ChatKit || !ChatKit.demoFor) return;
-  const pick = ChatKit.demoFor(answer, coach, chosenSport !== 'auto' ? chosenSport : null, activeSport());
+  const pick = answer.demo || ChatKit.demoFor(answer, coach, chosenSport !== 'auto' ? chosenSport : null, activeSport());
   const list = DEMOS[pick.sport] || DEMOS.fencing;
   const d = list.find(x => x.id === pick.id) || list[0];
-  const root = el('<div class="k-mini"><div class="k-mini-head"><b>Demo: ' + esc(d.label) + '</b><span>Your avatar · drag to rotate</span></div>' +
+  const root = el('<div class="k-mini"><div class="k-mini-head"><b>Demo: ' + esc(LB.SPORTS[pick.sport].label + ' · ' + d.label) + '</b><span>Your avatar · drag to rotate</span></div>' +
     '<div class="k-stage k-mini-stage"><span class="k-mini-ph">Loading demo…</span></div>' +
     '<p class="k-mini-tip">' + esc(d.tip) + '</p>' +
     '<div class="k-row"><button type="button" class="btn" data-m="play"></button><button type="button" class="btn" data-m="replay">Replay</button></div></div>');
@@ -798,7 +900,7 @@ $('.top-actions').appendChild(avBtn);
 document.addEventListener('click', (e) => { if (e.target.closest('[data-open-avatar]')) openCreator(); });
 
 window.addEventListener('kinetic:avatarchange', (e) => {
-  for (const v of [demo, replay, ...miniCards]) if (v && v.avatar && v.avatar.rig) v.avatar.update(e.detail);
+  for (const v of [demo, replay, ...miniCards]) if (v && v.avatar && v.avatar.rig && !v.failed) v.avatar.update(e.detail).catch(err => console.warn('Avatar update failed:', err));
 });
 window.addEventListener('kinetic:age', (e) => {
   const p = LB.loadPrivacy(); p.ageGroup = LB.toBoardAge(e.detail); LB.savePrivacy(p);
@@ -809,15 +911,174 @@ window.addEventListener('kinetic:age', (e) => {
   if (g && app() && !app().state.ageGroup) app().state.ageGroup = { u13: 'under13', '60+': '60plus' }[g] || g;
 })();
 
+// Clicking the header logo goes back to the home (upload) screen.
+function goHome() {
+  if (creator && !creator.root.hidden) closeCreator(null);
+  const rec = $('.rec-modal');
+  if (rec) rec.click();
+  const sm = $('#streakModal');
+  if (sm && !sm.hidden) $('.streak-modal-close', sm)?.click();
+  if (document.documentElement.classList.contains('kt-open') && window.KineticTutorial) {
+    const tour = $('.kt-root');
+    if (tour) tour.hidden = false; // the tour hides itself while its avatar step is open
+    window.KineticTutorial.close();
+  }
+  showSection('analyze');
+  // Don't abandon an analysis that is still running.
+  if (!(app() && app().state.busy)) $('#newClipBtn').click();
+  window.scrollTo(0, 0);
+  homeLogo.focus({ preventScroll: true });
+}
+const homeLogo = $('.topbar .logo');
+homeLogo.removeAttribute('aria-hidden');
+homeLogo.setAttribute('role', 'button');
+homeLogo.setAttribute('tabindex', '0');
+homeLogo.setAttribute('aria-label', 'Kinetic home');
+homeLogo.title = 'Home';
+homeLogo.addEventListener('click', goHome);
+homeLogo.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault(); e.stopPropagation(); goHome();
+});
+
+/* ================= Settings + background music ================= */
+// A calm lofi loop generated in the browser, so there is no audio file to download.
+const MUSIC_KEY = 'kinetic.music';
+const music = { on: false, vol: 40, ctx: null, gain: null, src: null, buf: null, playing: false, yt: false };
+try { const s = JSON.parse(localStorage.getItem(MUSIC_KEY) || '{}'); music.on = s.on === true; if (typeof s.vol === 'number') music.vol = Math.max(0, Math.min(100, s.vol)); } catch (e) {}
+function saveMusic() { try { localStorage.setItem(MUSIC_KEY, JSON.stringify({ on: music.on, vol: music.vol })); } catch (e) {} }
+
+function makeLoop(ctx) {
+  const sr = 22050, beat = 60 / 84, beats = 16, n = Math.round(sr * beat * beats);
+  const L = new Float32Array(n), R = new Float32Array(n);
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  // Notes that run past the end wrap to the start, so the loop has no seam.
+  const tone = (t0, midi, len, amp, pan = 0.5, soft = 1) => {
+    const f = hz(midi), s0 = Math.round(t0 * beat * sr), N = Math.round(len * beat * sr);
+    for (let i = 0; i < N; i++) {
+      const t = i / sr, env = Math.min(1, t / 0.012) * Math.exp(-t * 2.2 / soft) * Math.min(1, (N - i) / 800);
+      const v = (Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t) * Math.exp(-t * 6)) * env * amp;
+      const j = (s0 + i) % n; L[j] += v * (1 - pan); R[j] += v * pan;
+    }
+  };
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  const drum = (t0, kind, amp) => {
+    const s0 = Math.round(t0 * beat * sr), N = Math.round((kind === 'kick' ? 0.3 : kind === 'snare' ? 0.18 : 0.05) * sr);
+    let ph = 0, lp = 0;
+    for (let i = 0; i < N; i++) {
+      const t = i / sr; let v;
+      if (kind === 'kick') { ph += 2 * Math.PI * (48 + 70 * Math.exp(-t * 30)) / sr; v = Math.sin(ph) * Math.exp(-t * 12); }
+      else { lp += (rnd() - lp) * (kind === 'snare' ? 0.35 : 0.7); v = lp * Math.exp(-t * (kind === 'snare' ? 22 : 70)); }
+      const j = (s0 + i) % n; L[j] += v * amp; R[j] += v * amp;
+    }
+  };
+  const chords = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]; // Fmaj7 Em7 Dm7 Cmaj7
+  const melody = [[0.5, 76], [1.5, 72], [3, 74], [4.5, 74], [6, 71], [8.5, 72], [9.5, 69], [11, 72], [12.5, 71], [14, 67], [15, 72]];
+  chords.forEach((ch, b) => {
+    const t = b * 4;
+    ch.forEach((m, i) => { tone(t + i * 0.04, m, 3.5, 0.11, 0.3 + i * 0.13, 1.6); tone(t + 2.5 + i * 0.03, m, 1.5, 0.05, 0.7 - i * 0.13); });
+    tone(t, ch[0] - 12, 1.8, 0.22, 0.5, 1.2); tone(t + 2.5, ch[0] - 12, 1.2, 0.16, 0.5);
+    drum(t, 'kick', 0.35); drum(t + 2.5, 'kick', 0.25); drum(t + 1, 'snare', 0.12); drum(t + 3, 'snare', 0.12);
+    for (let h = 0; h < 8; h++) drum(t + h * 0.5 + (h % 2 ? 0.08 : 0), 'hat', h % 2 ? 0.03 : 0.045);
+  });
+  melody.forEach(([t, m]) => tone(t, m, 1.2, 0.07, 0.6, 0.8));
+  const buf = ctx.createBuffer(2, n, sr);
+  buf.copyToChannel(L, 0); buf.copyToChannel(R, 1);
+  return buf;
+}
+
+function musicBlocked() {
+  if (document.hidden || document.body.classList.contains('rec-lock')) return true;
+  if (window.speechSynthesis && window.speechSynthesis.speaking) return true;
+  if (music.yt && document.querySelector('#kRealFrame iframe')) return true;
+  for (const v of document.querySelectorAll('video')) {
+    if (!v.paused && !v.ended && v.readyState > 2 && v.offsetParent !== null) return true;
+  }
+  return false;
+}
+function musicLevel() { return (music.vol / 100) * 0.6; }
+function syncMusic() {
+  const want = music.on && !musicBlocked();
+  if (want && !music.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    // Browsers only start audio after a click or key press.
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    music.ctx = new AC();
+    music.gain = music.ctx.createGain(); music.gain.gain.value = 0;
+    const lp = music.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+    music.gain.connect(lp); lp.connect(music.ctx.destination);
+    music.buf = makeLoop(music.ctx);
+    music.src = music.ctx.createBufferSource(); music.src.buffer = music.buf; music.src.loop = true;
+    music.src.connect(music.gain); music.src.start();
+  }
+  if (!music.ctx) return;
+  const now = music.ctx.currentTime;
+  if (want) {
+    if (music.ctx.state === 'suspended') music.ctx.resume().catch(() => {});
+    music.gain.gain.setTargetAtTime(musicLevel(), now, 0.15);
+  } else if (music.playing) {
+    music.gain.gain.setTargetAtTime(0, now, 0.06);
+    setTimeout(() => { if (!music.playing && music.ctx.state === 'running') music.ctx.suspend().catch(() => {}); }, 400);
+  }
+  music.playing = want;
+}
+// YouTube demo player state (1 = playing).
+window.addEventListener('message', (e) => {
+  if (e.origin !== 'https://www.youtube-nocookie.com') return;
+  let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (x) { return; }
+  const s = d && (d.event === 'onStateChange' ? d.info : d.info && d.info.playerState);
+  if (typeof s === 'number') { music.yt = s === 1; syncMusic(); }
+});
+const realFrame = $('#kRealFrame');
+if (realFrame) new MutationObserver(() => {
+  music.yt = false;
+  const f = realFrame.querySelector('iframe');
+  if (f) f.addEventListener('load', () => f.contentWindow && f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com'));
+  syncMusic();
+}).observe(realFrame, { childList: true });
+
+const setBtn = el('<button type="button" class="btn" id="kSettingsBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="kSettings">⚙ Settings</button>');
+$('.top-actions').appendChild(setBtn);
+const setPanel = el('<div class="k-settings" id="kSettings" role="dialog" aria-labelledby="kSettingsTitle" hidden>' +
+  '<div class="k-settings-head"><b id="kSettingsTitle">Settings</b><button type="button" class="k-settings-x" aria-label="Close settings">✕</button></div>' +
+  '<label class="k-settings-row"><span>Background music</span><input type="checkbox" id="kMusicOn" role="switch"></label>' +
+  '<label class="k-settings-row"><span>Volume</span><input type="range" id="kMusicVol" min="0" max="100" step="1"></label>' +
+  '<p class="hint">Music pauses while you record or a video is playing.</p></div>');
+document.body.appendChild(setPanel);
+const mOn = $('#kMusicOn'), mVol = $('#kMusicVol');
+mOn.checked = music.on; mVol.value = music.vol;
+mOn.addEventListener('change', () => { music.on = mOn.checked; saveMusic(); syncMusic(); });
+mVol.addEventListener('input', () => { music.vol = +mVol.value; saveMusic(); syncMusic(); });
+function toggleSettings(open) {
+  setPanel.hidden = !open; setBtn.setAttribute('aria-expanded', String(open));
+  if (open) { const r = setBtn.getBoundingClientRect(); setPanel.style.top = (r.bottom + 8) + 'px'; setPanel.style.right = Math.max(8, innerWidth - r.right) + 'px'; mOn.focus(); }
+}
+setBtn.addEventListener('click', () => toggleSettings(setPanel.hidden));
+$('.k-settings-x', setPanel).addEventListener('click', () => { toggleSettings(false); setBtn.focus(); });
+document.addEventListener('click', (e) => { if (!setPanel.hidden && !setPanel.contains(e.target) && !setBtn.contains(e.target)) toggleSettings(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !setPanel.hidden) { toggleSettings(false); setBtn.focus(); } });
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { if (music.on) syncMusic(); }, true);
+for (const ev of ['play', 'playing', 'pause', 'ended']) document.addEventListener(ev, syncMusic, true);
+document.addEventListener('visibilitychange', syncMusic);
+setInterval(() => { if (music.on || music.playing) syncMusic(); }, 400);
+
 window.Kinetic = {
+  music,
+  goHome,
   openAvatar: openCreator,
   chooseSport,
+  activeSport,
+  chosenSport: () => (chosenSport !== 'auto' ? chosenSport : null),
   minis: () => miniCards,
   showSection,
   demo: () => demo,
   replay,
   setMove: (i, t) => { setMove(i); if (t != null) { demo.playing = false; syncPlay(); demo.t = t; } },
 };
+
+// If a clip finished loading before this module did, show its avatar now.
+if (app() && app().state.pose && !$('#results').hidden) onClip();
 
 // People who finished the old tour before avatars existed get the creator once.
 try {

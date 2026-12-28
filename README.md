@@ -151,3 +151,27 @@ The body, clothing and hair in `assets/models/` come from the generated assets o
 
 ## Leaderboard identity
 - No Google sign-in. The Supabase provider reuses the saved session or creates an anonymous one with `signInAnonymously` (Turnstile token if `turnstileSiteKey` is set in `config.js`). Posting sends `POST /api/leaderboard/submit` with the Supabase access token and `{ job_id }`; "Delete my data" calls the `delete-account` function, then signs out locally. Sample data stays the default until `supabaseUrl` and `supabaseAnonKey` are set.
+
+## Sample clips and demo videos
+- The sample picker on the main screen loads a real clip for any sport (`sample/<sport>_sample.mp4`) with its precomputed movement data (`sample/<sport>_sample.pose.json`), so the replay, avatar, metrics and coach chat work without using FencingAI credits.
+- Clip sources on Wikimedia Commons (all trimmed, resized and muted):
+  - Fencing: [Coupe du Monde juniors Dourdan - 10.webm](https://commons.wikimedia.org/wiki/File:Coupe_du_Monde_juniors_Dourdan_-_10.webm) by Shev123, **CC0 1.0**.
+  - Sprint: [Triple jump Athletissima 2012.ogv](https://commons.wikimedia.org/wiki/File:Triple_jump_Athletissima_2012.ogv) by Fanny Schertzer, **CC BY 3.0** (the approach run).
+  - Vertical jump: [Conditional Drill- Tuck Jump.webm](https://commons.wikimedia.org/wiki/File:Conditional_Drill-_Tuck_Jump.webm) by Army Combat Fitness Test, **public domain**.
+  - Pitching: [Kyle Harrison vs. Rockies 2023.mpg](https://commons.wikimedia.org/wiki/File:Kyle_Harrison_vs._Rockies_2023.mpg) by HRVdriveblue4449, **CC BY 4.0**.
+  - Batting: [Wetherholt homerun and first hit.webm.360p.webm](https://commons.wikimedia.org/wiki/File:Wetherholt_homerun_and_first_hit.webm.360p.webm) by Johnmaxmena2, **CC0**.
+  - Soccer: [Boykickingball-slowmotion-tokyo-20160423.webm](https://commons.wikimedia.org/wiki/File:Boykickingball-slowmotion-tokyo-20160423.webm) by Nesnad, **CC BY 4.0** (also sped up 2x).
+  - Squats: [Squat - exercise demonstration video.webm](https://commons.wikimedia.org/wiki/File:Squat_-_exercise_demonstration_video.webm) by FitnessScape, **CC BY 3.0**.
+- The samples' movement data was computed once with the free fast local model (MediaPipe); travel across the floor is estimated from the picture.
+- Technique demos for every sport show a real YouTube technique video next to your avatar for each move. The video list is `REAL` in `kinetic.js`. Videos are embedded from youtube-nocookie.com and only load for the selected move.
+- The backend's Content Security Policy allows `blob:` connections (3D textures) and YouTube embeds.
+
+## Live voice coach
+- While recording with the camera, `record.js` runs MediaPipe Pose on this device and draws a light skeleton over the preview. Nothing from the coach is uploaded or saved into the clip.
+- The browser's built-in voice (speechSynthesis) gives setup feedback and short form cues for the selected sport, with the same text shown as captions. Cues are in `COACH` in `record.js`.
+- The mute toggle is saved in `localStorage` as `kinetic.voiceCoach`.
+
+## Background music
+- The **Settings** button in the header turns background music on or off and sets its volume. It is off by default and saved in `localStorage` as `kinetic.music`.
+- The music is a calm lofi loop generated in the browser with the Web Audio API (`makeLoop` in `kinetic.js`), so no audio file or license is needed.
+- It pauses while recording, while the voice coach speaks, and while a video is playing.

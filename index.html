@@ -8,12 +8,12 @@
   <link rel="stylesheet" href="styles.css?v=2" />
   <link rel="stylesheet" href="theme.css?v=2" />
   <link rel="stylesheet" href="tutorial.css?v=2" />
-  <link rel="stylesheet" href="kinetic.css?v=2" />
+  <link rel="stylesheet" href="kinetic.css?v=5" />
   <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
   </script>
   <script src="tutorial.js?v=2"></script>
-  <link rel="stylesheet" href="record.css?v=2" />
+  <link rel="stylesheet" href="record.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -52,6 +52,8 @@
       <span class="btn btn-primary">Choose video</span>
       <input id="fileInput" type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" hidden />
     </div>
+
+    <div class="k-sample-wrap"><div class="k-sample-row"><select id="sampleSport" class="select" aria-label="Sample sport"></select><button id="sampleBtn" class="btn k-sample-btn" type="button">▶ Try a fencing sample</button></div><small id="sampleCredit">Real clip, ready instantly · uses no credits</small></div>
 
     <div id="setup" class="card setup" hidden>
       <div class="preview-wrap">
@@ -189,18 +191,29 @@
   <script src="pose.js?v=2"></script>
   <script src="metrics.js?v=2"></script>
   <script src="report.js?v=2"></script>
-  <script src="chat.js?v=2"></script>
-  <script src="app.js?v=2"></script>
-  <script src="record.js?v=2"></script>
+  <script src="chat.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+  <script src="record.js?v=5"></script>
   <script src="streak.js?v=2"></script>
-  <script type="module" src="kinetic.js?v=2"></script>
+  <script type="module" src="kinetic.js?v=5"></script>
   <script>
+    // Kinetic uses no service worker; drop any left over on this address so stale files can't stick.
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+    }
     // If the 3D features can't load, say so instead of silently hiding the avatar.
     window.addEventListener('load', function () {
       setTimeout(function () {
         if (window.Kinetic) return;
         var b = document.getElementById('errorBanner');
-        if (b && b.hidden) { b.textContent = "The 3D avatar couldn't load. Check your internet connection and reload the page."; b.hidden = false; }
+        if (!b || !b.hidden) return;
+        b.textContent = "The 3D avatar couldn't load. Check your internet connection, then ";
+        var r = document.createElement('button'); r.type = 'button'; r.className = 'link-btn'; r.textContent = 'reload';
+        r.onclick = function () { location.reload(); };
+        var x = document.createElement('button'); x.type = 'button'; x.className = 'link-btn'; x.textContent = 'Reset avatar';
+        x.onclick = function () { try { localStorage.removeItem('kinetic.avatar'); } catch (e) {} location.reload(); };
+        b.append(r, ' or ', x, '.');
+        b.hidden = false;
       }, 1500);
     });
   </script>
