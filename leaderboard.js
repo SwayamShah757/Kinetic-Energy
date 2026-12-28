@@ -296,3 +296,52 @@ export function deleteMyData() {
   keys.forEach(k => localStorage.removeItem(k));
   return keys.length;
 }
+/* ---------- Google OAuth ---------- */
+let authClient = null;
+async function getAuthClient() {
+  if (authClient) return authClient;
+  const cfg = window.MOVECHAT_CONFIG || {};
+  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) return null;
+  const { createClient } = await import(BACKEND.sdk);
+  authClient = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+  return authClient;
+}
+
+export async function signInWithGoogle() {
+  const sb = await getAuthClient();
+  if (!sb) throw new Error('Supabase keys are missing in config.js');
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.origin },
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function signOutUser() {
+  const sb = await getAuthClient();
+  if (sb) await sb.auth.signOut();
+  window.location.reload();
+}
+
+export async function watchAuthUI({ loginBtnId, logoutBtnId, labelId }) {
+  const sb = await getAuthClient();
+  if (!sb) return;
+  sb.auth.onAuthStateChange((_event, session) => {
+    const loginBtn = document.getElementById(loginBtnId);
+    const logoutBtn = document.getElementById(logoutBtnId);
+    const label = document.getElementById(labelId);
+    const user = session && session.user;
+
+    if (user && !user.is_anonymous) {
+      const name = (user.user_metadata && user.user_metadata.full_name) || user.email || 'Signed in';
+      if (label) label.textContent = name;
+      if (loginBtn) loginBtn.hidden = true;
+      if (logoutBtn) logoutBtn.hidden = false;
+    } else {
+      if (label) label.textContent = '';
+      if (loginBtn) loginBtn.hidden = false;
+      if (logoutBtn) logoutBtn.hidden = true;
+    }
+  });
+}
+

@@ -32,6 +32,11 @@
         <select id="personSel" class="select" aria-label="Person"></select>
       </label>
       <button id="newClipBtn" class="btn" type="button" hidden>New video</button>
+
+      <!-- Add these 3 lines for Google Sign-In -->
+      <span id="google-user-name" class="clip-status"></span>
+      <button id="google-login-btn" class="btn" type="button">Sign in with Google</button>
+      <button id="google-logout-btn" class="btn" type="button" hidden>Sign out</button>
     </div>
   </header>
 
@@ -215,6 +220,23 @@
         b.append(r, ' or ', x, '.');
         b.hidden = false;
       }, 1500);
+    });
+  </script>
+    <script type="module">
+    import { signInWithGoogle, signOutUser, watchAuthUI } from './leaderboard.js';
+
+    document.getElementById('google-login-btn')?.addEventListener('click', () => {
+      signInWithGoogle().catch(err => alert(err.message));
+    });
+
+    document.getElementById('google-logout-btn')?.addEventListener('click', () => {
+      signOutUser();
+    });
+
+    watchAuthUI({
+      loginBtnId: 'google-login-btn',
+      logoutBtnId: 'google-logout-btn',
+      labelId: 'google-user-name',
     });
   </script>
 </body>
